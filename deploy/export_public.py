@@ -21,7 +21,8 @@ def export(source, destination):
                     'web/editor/*.js', 'web/editor/*.css', 'tests/*.py', 'tests/*.js',
                     'deploy/**/*.py', 'deploy/**/*.md', 'deploy/**/*.html',
                     'deploy/*.sh', 'deploy/*.txt', 'deploy/*.json', 'deploy/*.env',
-                    'deploy/*.lock', 'docs/*.md', '.github/workflows/*.yml'):
+                    'deploy/*.lock', 'docs/*.md', 'docs/brand/workbench-overview.svg',
+                    '.github/workflows/*.yml'):
         paths.update(p for p in source.glob(pattern) if p.is_file())
     for name in ('setup.command', 'start.command', 'doctor.command', 'requirements-media.txt',
                  'requirements-test-lock.txt', 'review_engine/zoey-preferences.md',

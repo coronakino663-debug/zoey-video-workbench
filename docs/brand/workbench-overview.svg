@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Zoey Video Workbench · 从实拍到交付</title>
+  <desc id="desc">原创流程示意。素材分析、文字剪辑、AI 剪辑、剪映与交付四个阶段，原片与原声可追溯，文案和成片由人工审核。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#101e21"/><stop offset="1" stop-color="#0d141b"/></linearGradient>
+    <linearGradient id="accent"><stop stop-color="#a5f0d4"/><stop offset="1" stop-color="#65bdac"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#c8e8df" stroke-opacity=".035"/></pattern>
+  </defs>
+  <rect x="1" y="1" width="1198" height="558" rx="24" fill="url(#bg)" stroke="#2a4144" stroke-width="2"/>
+  <rect x="2" y="2" width="1196" height="556" rx="24" fill="url(#grid)"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif">
+    <rect x="44" y="40" width="36" height="36" rx="10" fill="#a5f0d4"/>
+    <path d="M53 50H70L54 66H71" fill="none" stroke="#102c28" stroke-width="3" stroke-linejoin="round"/>
+    <text x="94" y="65" fill="#ecf4f1" font-size="21" font-weight="650" letter-spacing=".6">ZOEY / VIDEO WORKBENCH</text>
+    <rect x="895" y="44" width="260" height="29" rx="14" fill="#1a3030" stroke="#365952"/>
+    <circle cx="912" cy="59" r="4" fill="#a5f0d4"/>
+    <text x="924" y="64" fill="#b8d4cb" font-size="12" letter-spacing=".8">LOCAL FIRST · HUMAN REVIEW</text>
+    <text x="44" y="137" fill="#f0f6f3" font-size="36" font-weight="700">让剪辑，跟着你的表达走。</text>
+    <text x="46" y="173" fill="#9eb5b4" font-size="17">从一段实拍，到一个完整观点，再到可以继续打磨的成片。</text>
+    <g transform="translate(44 207)">
+      <rect width="260" height="220" rx="15" fill="#17262b" stroke="#314449"/>
+      <text x="20" y="33" fill="#8aa3a5" font-size="13" font-weight="600" letter-spacing="1">01 / ANALYZE</text>
+      <rect x="20" y="53" width="48" height="51" rx="8" fill="#203b3c"/>
+      <path d="M35 66L55 79 35 92Z" fill="#a5f0d4"/>
+      <path d="M85 70H222M85 81H199M85 92H213" fill="none" stroke="#547777" stroke-width="5" stroke-linecap="round"/>
+      <text x="20" y="137" fill="#edf5f3" font-size="23" font-weight="650">素材与分析</text>
+      <text x="20" y="165" fill="#a2b7b6" font-size="15">上传实拍 · 转写 · 高光候选</text>
+      <text x="20" y="197" fill="#a5f0d4" font-size="13">你筛选值得保留的内容</text>
+    </g>
+    <g transform="translate(328 207)">
+      <rect width="260" height="220" rx="15" fill="#1b322f" stroke="#76bca6"/>
+      <text x="20" y="33" fill="#a5f0d4" font-size="13" font-weight="600" letter-spacing="1">02 / EDIT WORDS</text>
+      <rect x="20" y="57" width="220" height="44" rx="8" fill="#112925"/>
+      <text x="31" y="85" fill="#849793" font-size="15">嗯</text>
+      <path d="M28 79H48" stroke="#d5938c" stroke-width="2"/>
+      <text x="58" y="85" fill="#def5ea" font-size="15">先保留一个完整观点</text>
+      <path d="M223 68V91" stroke="#a5f0d4" stroke-width="2"/>
+      <text x="20" y="137" fill="#edf5f3" font-size="23" font-weight="650">文案编辑</text>
+      <text x="20" y="165" fill="#b2cac2" font-size="15">删词同步剪音画 · 三标题</text>
+      <text x="20" y="197" fill="#a5f0d4" font-size="13">你确认文案与发布标题</text>
+    </g>
+    <g transform="translate(612 207)">
+      <rect width="260" height="220" rx="15" fill="#17262b" stroke="#314449"/>
+      <text x="20" y="33" fill="#8aa3a5" font-size="13" font-weight="600" letter-spacing="1">03 / AI CUT</text>
+      <rect x="20" y="57" width="133" height="15" rx="4" fill="#8ac5ae"/>
+      <rect x="160" y="57" width="80" height="15" rx="4" fill="#365e59"/>
+      <rect x="20" y="78" width="57" height="15" rx="4" fill="#ac9a69"/>
+      <rect x="83" y="78" width="157" height="15" rx="4" fill="#576b88"/>
+      <path d="M106 49V103" stroke="#e1f5ec" stroke-width="2"/>
+      <text x="20" y="137" fill="#edf5f3" font-size="23" font-weight="650">AI 剪辑</text>
+      <text x="20" y="165" fill="#a2b7b6" font-size="15">字效 · 蒙版 · 声音 · 图解</text>
+      <text x="20" y="197" fill="#a5f0d4" font-size="13">你审片、调整并保留版本</text>
+    </g>
+    <g transform="translate(896 207)">
+      <rect width="260" height="220" rx="15" fill="#17262b" stroke="#314449"/>
+      <path d="M27 69H97M27 82H97M27 95H73" fill="none" stroke="#5e8283" stroke-width="6" stroke-linecap="round"/>
+      <path d="M116 82H151M142 73L151 82 142 91" fill="none" stroke="#a5f0d4" stroke-width="2"/>
+      <rect x="172" y="55" width="60" height="48" rx="8" fill="#203b3c" stroke="#466b61"/>
+      <path d="M188 78L199 88 218 68" fill="none" stroke="#a5f0d4" stroke-width="3" stroke-linecap="round"/>
+      <text x="20" y="33" fill="#8aa3a5" font-size="13" font-weight="600" letter-spacing="1">04 / DELIVER</text>
+      <text x="20" y="137" fill="#edf5f3" font-size="23" font-weight="650">剪映与交付</text>
+      <text x="20" y="165" fill="#a2b7b6" font-size="15">草稿交接 · 精剪回传 · 留存</text>
+      <text x="20" y="197" fill="#a5f0d4" font-size="13">你决定最终交付</text>
+    </g>
+    <g fill="none" stroke="#658b81" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M310 318H322M318 314L322 318 318 322"/><path d="M594 318H606M602 314L606 318 602 322"/><path d="M878 318H890M886 314L890 318 886 322"/>
+    </g>
+    <path d="M44 460H1156" stroke="#2b4245"/>
+    <rect x="44" y="484" width="5" height="25" rx="2" fill="url(#accent)"/>
+    <text x="63" y="503" fill="#b7ccc7" font-size="15">原片与原声可追溯</text>
+    <circle cx="254" cy="498" r="2" fill="#4c6a66"/>
+    <text x="275" y="503" fill="#b7ccc7" font-size="15">Zoey 规则驱动</text>
+    <circle cx="444" cy="498" r="2" fill="#4c6a66"/>
+    <text x="465" y="503" fill="#b7ccc7" font-size="15">人工确认贯穿全流程</text>
+    <text x="1156" y="503" text-anchor="end" fill="#77928f" font-size="13">流程示意 / WORKFLOW OVERVIEW</text>
+  </g>
+</svg>
