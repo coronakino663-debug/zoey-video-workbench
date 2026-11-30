@@ -1,0 +1,5 @@
+# Includes an ARM64 FFmpeg executable; independent of Homebrew.
+imageio-ffmpeg==0.6.0
+
+# Literal Chinese phrase boundaries for the source-bound visual director.
+jieba==0.42.1

@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "fonts": [
+    {
+      "resourceId": "7410300778990015027",
+      "name": "三极榜楷简体",
+      "sha256": "64ff5b86898a6b64ee2c9915854e75ad09ad403ede03c5ece2616bb293c5db9b",
+      "bytes": 10115380
+    },
+    {
+      "resourceId": "7068531367386026526",
+      "name": "猫啃网烟波宋-B",
+      "sha256": "b6dbff53a4895cab46e4d83d96dafe59a9e840a0b4f93e627567ec197e8a5372",
+      "bytes": 26678224
+    }
+  ],
+  "risk_font": {
+    "name": "Arial Unicode MS",
+    "path": "/Library/Fonts/Arial Unicode.ttf",
+    "sha256": "876af2cd4854644e7f3e7feb2f688997fdb3343c6df6693611209c9dfb47ccec"
+  },
+  "sounds": [
+    {
+      "kind": "focus",
+      "name": "综艺清脆敲声",
+      "resourceId": "7088647211290086687",
+      "sourceSha256": "dadb31b741a962cd112c3120a2ccdc6f2cad2a824c0e1ba58740051d722b8d40",
+      "sha256": "6bd2a99c1e3ae06d8ec0ad5db03be98a10af1e2d1472db283bdee211d049947d"
+    },
+    {
+      "kind": "pop",
+      "name": "叮",
+      "resourceId": "6996448284516551973",
+      "sourceSha256": "b47ae70255c075747426f4fea17106b136317c611190fdfd6ba2a286a033851a",
+      "sha256": "906b5e6ea4939c69bce71a8cd8dd57277e1d971de08d3d57c89eb22e94bee832"
+    },
+    {
+      "kind": "flash",
+      "name": "高音闪光转场",
+      "resourceId": "6976953788519206175",
+      "sourceSha256": "35794d656e473362c80659d913e2a9019edadba93237809b8be14ebe7a3bbbbf",
+      "sha256": "df9c631ffcb348fc4a471d69a934039ec8d544bf57df063fcfa590c501cdd0f3"
+    }
+  ],
+  "native": [
+    {
+      "resourceId": "7069065396774587684",
+      "name": "帅哥白圆贴纸",
+      "kind": "sticker",
+      "status": "png-integrated-native-appearance-pending",
+      "referenceMatch": "视觉候选，未确认与参考视频使用相同资源",
+      "files": {
+        "config.json": "feb7ab0df661239e01d36b1be1ce7c39c5bc037b0b949efe554c7daf065aa5a1",
+        "infoSticker.lua": "aade4a2374c1997a4d91f2df4f3a9a4276162cf7a445bf086a7b145cd4ea9118",
+        "heycanInfo.json": "805bb3c9da0ba3690ad2efb38e69da8459f123512a110397f7517b5a8e064dd7",
+        "singleImage.png": "e885de5a4a825382694c514239d545c6f89599f59ddbb84cbec7d87059706438"
+      },
+      "implementation": "透明 PNG 独立图片轨道；连续高置信度检测，保留底层马赛克",
+      "validation": "预览及草稿结构检查通过；实拍两片未满足贴纸阈值，正脸跟踪与实机外观待核验"
+    },
+    {
+      "resourceId": "7160595759375666446",
+      "name": "潮酷金色发光花字",
+      "kind": "text-effect",
+      "status": "native-export-verified-opt-in",
+      "referenceMatch": "视觉候选，未确认与参考视频使用相同资源",
+      "files": {
+        "LuaRTTI.MarkGen.lua": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "content.json": "310820f461733bda5752922100d0882bff84b40fe7ee6cfa3f165318b15c2f01",
+        "algorithmConfig.json": "847a3aa984b00d6d7618041c8800b6de8fc6742f6b3efc02fe18d4c20e472565",
+        "sticker.config": "2bdd001edc36cb09bda1f81e5bcd7d342c55be4b41d828984c6769b569c41449",
+        "config.json": "8c86913691741bbdee9cc04dcdad6aa45cb34b7745f481b5d6f6b3f91a1ca201",
+        "effect.prefab": "40456f7d5a3882f053eb4210e526689225514bf452a7eed48bc5b913e0f40da9",
+        "main.scene": "0bacf5eae3249786edee983abea2c6cbf8484f04e34c8e160d7b8497b4af7c81",
+        "xshader/shadow.xshader": "19325807fcf1bdfbdc7e315bd9b8fd0e2fb17b63209d8ed2b98173fe903ec8bf",
+        "xshader/effect.vert": "d1435a7c421fbbc0b4079021fcd47b92f100f0c7d21d0e4609ef58856e3ce87c",
+        "xshader/effect.xshader": "10de952cb0486d64c5c4a1c8cf9a06f6f73f2792f15034f9af5934e1a652c234",
+        "xshader/depth.frag": "a84083f0025dbc9f2ecaeb54b2ff3f1d7a486171301eb985444a17c8d0d9722c",
+        "xshader/effect.frag": "ff3f2134c0cdfd068a9f1fa77cc2ac3d17114cc2126a69bba634bc0a52b3a5a1",
+        "rt/outputTex.rt": "eb7f589ffe89cae44bbb500f34e5941e662b97f5fe564e1d53533f45e2297f6d",
+        "material/effect.material": "5c817d6329ab15d999928d65e18b2195cdfc5446b957937e9b95be042878d2af",
+        "material/shadow.material": "81a8ae1acdca4b93246bbd48c0b2d781dff3e66a634d73c363f314c93d100f20"
+      },
+      "implementation": "可选原生花字；网页为近似预览，资源按版本冻结，随本机草稿安装",
+      "validation": "剪映 11.8.0 独立 8 秒实拍草稿实际导出；未确认与参考片同款"
+    }
+  ]
+}

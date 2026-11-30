@@ -1,0 +1,25 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>素材与分析</title>
+<style>body{background:#101619;color:#e8eee9;font:16px/1.8 -apple-system,sans-serif;margin:40px auto;max-width:1000px;padding:20px}a{color:#a0edcb}.box{background:#192023;padding:24px;border:1px solid #344040;border-radius:12px}small{color:#a6b3b0}button{background:#a0edcb;color:#10291e;border:0;border-radius:7px;padding:12px 20px;cursor:pointer}video{display:block;width:100%;max-height:55vh;margin:20px auto;background:#060c0d}h1{font-size:28px}.steps{display:flex;justify-content:space-between;gap:12px;color:#81958e;margin-bottom:24px}.steps b{color:#a0edcb}#error{color:#e8bd82;white-space:pre-wrap}button:disabled{opacity:.5}#notice{min-height:28px}</style>
+<a href="/#list">← 返回任务列表</a><h1>__NAME__</h1><div class="steps"><b>01 素材与分析</b><span>02 文案编辑</span><span>03 AI 剪辑</span><span>04 剪映与交付</span></div>
+<div class="box"><h2>正在处理实拍素材</h2><p id="stage" role="status">__STAGE__</p><ul id="sources">__SOURCES__</ul><p id="error" role="alert">__ERROR__</p><video controls preload="metadata" src="__MEDIA__"></video>
+<small>本地转写 → 高光初筛 → 人工保留。后台继续处理，你可以播放原片或离开页面。</small><p id="notice"></p><button id="retry" hidden>重试分析</button></div>
+<script>
+const task=__TASK__,initial=__INITIAL__;let terminal=false;
+function draw(p){
+ document.getElementById('stage').textContent=p.stage;
+ document.getElementById('error').textContent=p.error||'';
+ const list=document.getElementById('sources');list.replaceChildren();
+ for(const s of p.sources){const li=document.createElement('li');li.textContent=s.name+' · '+({queued:'等待分析',failed:'分析失败',done:'已完成'}[s.stage]||s.stage);list.append(li)}
+ document.getElementById('retry').hidden=p.state!=='failed';
+}
+async function poll(){
+ try{const r=await fetch('/task/'+task+'/progress',{cache:'no-store'});if(!r.ok)throw Error('暂时无法连接本机服务，正在重连…');const p=await r.json();draw(p);
+  document.getElementById('notice').textContent='';
+  if(!['queued','recognizing','failed'].includes(p.state)||p.recognition_complete&&p.hasTranscript){terminal=true;location.reload();return}
+  terminal=p.state==='failed';
+ }catch(e){document.getElementById('notice').textContent=e.message}
+ if(!terminal)setTimeout(poll,2500);
+}
+document.getElementById('retry').onclick=async function(){this.disabled=true;try{const r=await fetch('/api/preparations/'+task+'/retry',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok){const d=await r.json();throw Error(d.error||'重试失败')}terminal=false;this.hidden=true;poll()}catch(e){document.getElementById('error').textContent=e.message}finally{this.disabled=false}};
+draw(initial);if(['queued','recognizing'].includes(initial.state))poll();
+</script></html>

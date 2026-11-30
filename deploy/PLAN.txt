@@ -1,0 +1,14 @@
+Zoey 工作台 · Mac 部署计划（只读，不执行安装）
+
+1. 检查 macOS 14+、Apple Silicon 原生架构、Apple Command Line Tools。
+2. 使用 Homebrew 的 uv/FFmpeg；通过 uv 安装 Python 3.12.14。
+3. 仅在新克隆目录创建 .venv-asr，按锁文件安装依赖；保护既有生产环境。
+4. 安装固定提交的 Rea-Video 和独立依赖环境、skill、FFmpeg/ffprobe 链接。
+5. 下载并校验固定版 Whisper、qwen3.5:9b、Ollama 和 YuNet；已匹配文件复用。
+6. 编译本机 landmarks.swift；自动查找目标机已下载的指定剪映资源。
+7. 核对 01/02/03/04 所需能力；缺少会员字体、音效或剪映时报告阻塞。
+8. 诊断通过后只监听 127.0.0.1，打开 http://127.0.0.1:8765。
+
+不会迁移任务、密钥、原片或人工确认；不会改写业务源码或更新旧任务。
+不会替代剪映账号登录、系统授权或实际成片的人工审核。
+完整步骤：docs/DEPLOYMENT.md；交给 Agent 的指令：docs/AGENT_DEPLOY.md。
