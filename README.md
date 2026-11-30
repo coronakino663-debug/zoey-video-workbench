@@ -120,16 +120,16 @@ cd zoey-video-workbench
 ## 它是怎么工作的
 
 ```mermaid
-flowchart LR
-    A[实拍原片] --> B[本地 Whisper · 词级转写]
-    B --> C[Qwen + Zoey 规则 · 候选与建议]
-    C --> D[人工删词 / 校字 / 选标题]
-    D --> E[确认版本 + 源片区间]
-    E --> F[Rea-Video 分析 + 本地 Agent 编排]
-    F --> G[FFmpeg 渲染 + 技术检查]
-    G --> H[人工审片]
-    H --> I[按需剪映精剪 / MP4 回传]
-    I --> J[复核交付 · 本地保存]
+flowchart TB
+    A["01 / 02 · Whisper + Qwen<br/>实拍转写 → 高光建议 → 人工确认"]
+    B["03 · Rea-Video + 本地 Agent<br/>已审文案 / 源片映射 / Zoey 方案"]
+    C["FFmpeg 渲染与技术检查<br/>人工审片 → 按需交接剪映"]
+    D["04 · 精剪回传与本地交付<br/>剪映草稿 → MP4 → 人工复核"]
+    A --> B --> C --> D
+    style A fill:#e1f4eb,stroke:#588472,color:#173d30
+    style B fill:#e1f4eb,stroke:#588472,color:#173d30
+    style C fill:#e8eef5,stroke:#71839c,color:#23334a
+    style D fill:#e1f4eb,stroke:#588472,color:#173d30
 ```
 
 | 组件 | 在工作台中的职责 |
