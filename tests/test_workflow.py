@@ -182,6 +182,27 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn('坏素材', prep['error'])
         self.assertEqual(prep['completed_sources'], 2)
 
+    def test_restart_keeps_source_candidates_committed_before_next_source(self):
+        second=self.root/'second.mp4';second.write_bytes(b'second')
+        prep=self.flow.create_preparation({'paths':[str(self.source),str(second)]})
+        def first_run(root,source,progress):
+            if source['path']==str(second.resolve()):
+                raise KeyboardInterrupt
+            return self.transcript
+        with self.assertRaises(KeyboardInterrupt):
+            Worker(self.flow,first_run).run_once()
+        original=self.flow.get_preparation(prep['id'])['candidates']
+        self.assertEqual(len(original),1)
+        self.flow.recover()
+        self.assertEqual(self.flow.get_preparation(prep['id'])['completed_sources'],1)
+        def resumed(root,source,progress):
+            self.assertEqual(source['path'],str(second.resolve()))
+            return self.transcript
+        Worker(self.flow,resumed).run_once()
+        after=self.flow.get_preparation(prep['id'])
+        self.assertEqual(len(after['candidates']),2)
+        self.assertEqual(after['candidates'][0],original[0])
+
     def test_real_word_mapping_and_missing_word_timing(self):
         source = fingerprint(self.source); source['id'] = 'source-id'
         cards = extract_candidates(self.transcript, source)

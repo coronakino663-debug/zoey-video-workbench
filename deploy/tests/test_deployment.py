@@ -16,11 +16,26 @@ from common import sha256, fetch, extract_zip, copy_checked
 from check_public import check
 from export_public import export
 from install import require_managed, safe_link
-from manage import configuration, resource_checks
+from manage import configuration, resource_checks, start
 from resources import bind
 
 
 class DeploymentTest(unittest.TestCase):
+    def test_existing_workbench_can_restart_only_its_missing_model_service(self):
+        spec = json.loads((DEPLOY/'runtime.lock.json').read_text())['ollama']
+        exe = self.write('models/ollama-runtime/Ollama.app/Contents/Resources/ollama')
+        tags = {'models':[{'name':spec['model'],'digest':spec['manifest_sha256']}]}
+        with patch('manage.ROOT',self.root), patch('manage.configuration',return_value={}), \
+                patch('manage.occupied',side_effect=[True,False,True]), \
+                patch('manage.process_matches',return_value=True), patch('manage.api',return_value=tags) as api, \
+                patch('manage.subprocess.Popen') as launch:
+            launch.return_value.pid = 42
+            launch.return_value.poll.return_value = None
+            start(no_open=True)
+        self.assertEqual(launch.call_count,1)
+        self.assertEqual(launch.call_args.args[0],[str(exe),'serve'])
+        api.assert_called_once_with(11434,'/api/tags')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='zoey 测试 ')
         self.root = Path(self.temp.name)

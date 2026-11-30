@@ -1,4 +1,4 @@
-from pipeline.jianying_names import video_title
+from pipeline.jianying_names import file_stem, label_main_media, video_title
 """On-demand local editable draft. Originals and rendering versions are immutable."""
 import json
 import math
@@ -96,6 +96,9 @@ def build(folder,plan):
     target.mkdir(exist_ok=True)
     data=target/'draft_info.json'
     script.dump(str(data))
+    document = json.loads(data.read_text())
+    label_main_media(document, file_stem(video_title(plan)))
+    data.write_text(json.dumps(document, ensure_ascii=False))
     meta=json.loads(Path(assets.get_asset_path('DRAFT_META_TEMPLATE')).read_text())
     ts=int(time.time()*1e6)
     meta.update(draft_id=str(uuid.uuid4()).upper(),draft_name=video_title(plan),draft_fold_path=str(target),

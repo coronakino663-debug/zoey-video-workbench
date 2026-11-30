@@ -195,12 +195,8 @@ def process_matches(record, expected):
 def start(no_open=False):
     lock = read_json(DEPLOY / 'runtime.lock.json')
     marker = ROOT / '.deploy/workbench.pid.json'
-    if occupied(8765):
-        if process_matches(marker, str(ROOT / 'server/app.py')):
-            print('此工作台已运行：http://127.0.0.1:8765')
-            if not no_open:
-                run(['open', 'http://127.0.0.1:8765'])
-            return
+    running = occupied(8765)
+    if running and not process_matches(marker, str(ROOT / 'server/app.py')):
         raise ValueError('8765 已被其他实例占用；不停止、不接管它。请先关闭对应实例。')
     logs = ROOT / '.deploy/logs'
     logs.mkdir(parents=True, exist_ok=True)
@@ -226,6 +222,11 @@ def start(no_open=False):
     spec = lock['ollama']
     if not any(x.get('name') == spec['model'] and x.get('digest') == spec['manifest_sha256'] for x in tags):
         raise ValueError('11434 当前服务没有指定摘要的 qwen3.5:9b；保留现有服务，请核对模型。')
+    if running:
+        print('此工作台和指定模型已运行：http://127.0.0.1:8765')
+        if not no_open:
+            run(['open', 'http://127.0.0.1:8765'])
+        return
     with (logs / 'workbench.log').open('ab') as out:
         proc = subprocess.Popen([str(ROOT / '.venv-asr/bin/python'), '-B', str(ROOT / 'server/app.py')],
             cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)

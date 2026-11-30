@@ -1,4 +1,4 @@
-from pipeline.jianying_names import video_title
+from pipeline.jianying_names import file_stem, label_main_media, video_title
 """Editable Jianying counterpart to the seven-design preview. No flattened visual tracks."""
 import json
 import math
@@ -278,6 +278,7 @@ def build(folder,plan):
     script.dump(str(target/'draft_info.json'))
     draft_file=target/'draft_info.json'
     document=font_resources.bind_native(json.loads(draft_file.read_text()),folder,plan,material_roles)
+    label_main_media(document, file_stem(video_title(plan)))
     draft_file.write_text(json.dumps(native_title.bind(document,folder,plan),ensure_ascii=False))
     meta=json.loads(Path(assets.get_asset_path('DRAFT_META_TEMPLATE')).read_text())
     ts=int(time.time()*1e6)

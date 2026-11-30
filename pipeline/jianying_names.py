@@ -3,6 +3,7 @@ import json
 import os
 import re
 import tempfile
+import unicodedata
 from pathlib import Path
 
 
@@ -18,33 +19,116 @@ def read_json(path):
     except (OSError,ValueError):return {}
 
 
-def installed_target(root,key,legacy_name):
-    target=root/legacy_name
-    if target.exists():return target
-    matches=[folder for folder in root.iterdir() if folder.is_dir() and not folder.name.startswith('.')
-             and (folder/'.workbench-version').is_file() and (folder/'.workbench-version').read_text()==key]
+def file_stem(title):
+    # Reserve room for a duplicate suffix, segment number and container extension on APFS.
+    value = title.translate(str.maketrans({'/': '／', chr(92): '＼', ':': '：'})).strip(' .')
+    return value.encode('utf-8')[:190].decode('utf-8', errors='ignore').rstrip(' .') or '未命名视频'
+
+
+def folded(value):
+    return unicodedata.normalize('NFC', value).casefold()
+
+
+def library_index(root):
+    rows = read_json(root/'root_meta_info.json').get('all_draft_store', [])
+    return {row['draft_fold_path']: row['draft_name'] for row in rows
+            if isinstance(row, dict) and isinstance(row.get('draft_fold_path'), str)
+            and isinstance(row.get('draft_name'), str) and row['draft_name']}
+
+
+def library_markers(root):
+    markers = {}
+    if root.is_dir():
+        for marker in root.glob('*/.workbench-version'):
+            if marker.parent.name.startswith('.'):
+                continue
+            try:
+                markers.setdefault(marker.read_text(), []).append(marker.parent)
+            except (ValueError, OSError):
+                continue
+    return markers
+
+
+def installed_target(root,key,legacy_name,markers=None):
+    markers = library_markers(root) if markers is None else markers
+    matches = markers.get(key, [])
     if len(matches)>1:raise ValueError('找到多个相同剪辑的剪映草稿，请先在剪映确认需要继续的工程')
-    return matches[0] if matches else target
+    return matches[0] if matches else root/legacy_name
+
+
+def native_name(target, index):
+    return index.get(str(target)) or read_json(target/'draft_meta_info.json').get('draft_name') or target.name
 
 
 def display_name(root,target,plan):
-    base=video_title(plan);used=set()
+    base = file_stem(video_title(plan))
+    used = set()
+    index = library_index(root)
     for folder in root.iterdir():
-        if not folder.is_dir() or folder==target or folder.name.startswith('.'):continue
-        name=read_json(folder/'draft_meta_info.json').get('draft_name')
-        if isinstance(name,str):used.add(name)
-    for row in read_json(root/'root_meta_info.json').get('all_draft_store',[]):
-        if isinstance(row,dict) and row.get('draft_fold_path')!=str(target):
-            name=row.get('draft_name')
-            if isinstance(name,str):used.add(name)
-    # Keep a previously assigned numeric suffix stable on later opens.
-    current=read_json(target/'draft_meta_info.json').get('draft_name','')
-    if current not in used and (current==base or re.fullmatch(re.escape(base)+r'（(?:[2-9]|[1-9][0-9]+)）',current)):
+        if folder==target or folder.name.startswith('.'):continue
+        used.add(folded(folder.name))
+        if folder.is_dir():
+            used.add(folded(native_name(folder, index)))
+    used.update(folded(name) for path, name in index.items() if path!=str(target))
+    current=native_name(target, index) if target.is_dir() else ''
+    if folded(current) not in used and (current==base or re.fullmatch(re.escape(base)+r'（(?:[2-9]|[1-9][0-9]+)）',current)):
         return current
     candidate=base;n=2
-    while candidate in used:
+    while folded(candidate) in used:
         candidate=f'{base}（{n}）';n+=1
     return candidate
+
+
+def main_media(document):
+    ids = dict.fromkeys(segment['material_id'] for track in document['tracks']
+                        if track.get('name') == '实拍画面' and track.get('type') == 'video'
+                        for segment in track['segments'])
+    materials = {item['id']: item for item in document['materials']['videos']}
+    main = {}
+    for ident in ids:
+        material = materials[ident]
+        main.setdefault(Path(material['path']).resolve(), []).append(material)
+    return main
+
+
+def installed_filenames(target, generated):
+    """Show files that still exist in this installation, also after a native folder rename."""
+    manifest = read_json(target/'.workbench-media.json').get('main')
+    if isinstance(manifest, list):
+        names = [name for name in manifest if isinstance(name, str) and Path(name).name == name]
+    else:
+        names = []
+        # Older imports had no manifest. Native editors may encrypt the timeline;
+        # the original generated track still identifies the filenames copied at install.
+        for directory in (target, generated):
+            try:
+                names = [path.name for path in main_media(read_json(directory/'draft_info.json'))]
+            except (KeyError, TypeError, ValueError, OSError):
+                continue
+            if names:
+                break
+    return [name for name in dict.fromkeys(names) if (target/'assets'/name).is_file()]
+
+
+def label_main_media(document, name, inputs=()):
+    """Label only the video materials used on the generated main picture track."""
+    main = main_media(document)
+    if not main:
+        raise ValueError('草稿缺少实拍画面轨道，请重新生成草稿')
+    used = {folded(path.name) for path in inputs if path.resolve() not in main}
+    result = {}
+    for number, (path, items) in enumerate(main.items(), 1):
+        stem = name + (f' · 片段 {number:02d}' if len(main)>1 else '')
+        filename = stem + path.suffix
+        suffix = 2
+        while folded(filename) in used:
+            filename = f'{stem}（{suffix}）{path.suffix}'
+            suffix += 1
+        used.add(folded(filename))
+        result[path] = filename
+        for material in items:
+            material['material_name'] = filename
+    return result
 
 
 def update_json(path,change):

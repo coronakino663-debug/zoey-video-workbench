@@ -2,10 +2,41 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from pipeline.highlight_cache import select,cache_key,valid
 
 
 class HighlightCacheTest(unittest.TestCase):
+    def test_retry_reuses_only_successful_batches_for_the_same_model_digest(self):
+        from pipeline.highlight_cache import checkpoint_nominations
+        from pipeline.highlights import HighlightResponseError
+        schema = {'properties':{'highlights':{'items':{'required':['label'],'properties':{'label':{'type':'string'}}}}}}
+        attempts = []
+        @checkpoint_nominations
+        def nominate(payload, field, lock):
+            batch = payload['batch'];attempts.append(batch)
+            if attempts == ['A','B']:
+                raise HighlightResponseError('模拟单批失败')
+            return [dict(label=batch)]
+        def engine(words,theme,progress,**kwargs):
+            for name in ('A','B'):
+                try:
+                    nominate(dict(batch=name,format=schema),'highlights')
+                except HighlightResponseError:
+                    progress('部分失败',screening_incomplete=True)
+            return []
+        tags = {'models':[{'name':'qwen3.5:9b','digest':'first'}]}
+        with tempfile.TemporaryDirectory() as directory,patch('pipeline.highlights._local',return_value=tags),patch('pipeline.highlights.select_highlights',side_effect=engine):
+            for i in range(3):
+                self.assertEqual(select([],None,lambda *args,**kwargs:None,None,directory), [])
+                if i==0:
+                    self.assertEqual(len(list((Path(directory)/'batches').rglob('*.json'))),1)
+            self.assertEqual(attempts,['A','B','B'])
+            self.assertFalse(list((Path(directory)/'batches').rglob('*.json')))
+            tags['models'][0]['digest']='second'
+            select([],None,lambda *args,**kwargs:None,None,directory)
+            self.assertEqual(attempts,['A','B','B','A','B'])
+
     def test_filtered_asr_ordinals_preserve_adjacency_without_allowing_skipped_words(self):
         words=[dict(id=f'source-{n}',ordinal=n,text=t,start=a,end=b)
                for n,t,a,b in [(1,'观点',0,5),(3,'原因',5,10),(7,'结论',10,25)]]
@@ -32,6 +63,17 @@ class HighlightCacheTest(unittest.TestCase):
             run(words,'主题',{'min':20,'max':30})
             run([dict(words[0],text='校字后的完整观点')],'主题',{'min':20,'max':40})
             self.assertEqual(len(calls),4)
+
+    def test_incomplete_analysis_is_not_cached_as_a_completed_run(self):
+        words = [dict(id='source-0', ordinal=0, text='完整观点', start=0, end=25)]
+        row = dict(words=words, start=0, end=25, theme='复盘', label='观点', why='完整', check='待核听', fillers=[])
+        with tempfile.TemporaryDirectory() as directory:
+            def compute(w, theme, progress, **kwargs):
+                progress('部分完成', screening_incomplete=True)
+                return [row]
+
+            self.assertEqual(select(words, '复盘', lambda _, **kw: None, None, directory, compute), [row])
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_corrupted_cached_source_is_recomputed(self):
         words=[dict(id='source-0',ordinal=0,text='原话',start=0,end=25)];limit={'min':20,'max':40}

@@ -97,7 +97,7 @@ function selectedPreparation(force = false) {
   }
   progress.append(list);
   if (p.error) progress.append(node('p', p.error, 'error'));
-  if (p.state === 'failed') {
+  if (p.state === 'failed' || (p.state === 'recognized' && p.sources.some(s=>s.stage==='failed'||s.screening_incomplete))) {
     const retry = node('button', '重试识别', 'secondary');
     retry.onclick = async () => { retry.disabled = true; try { await api(`/api/preparations/${p.id}/retry`, {}); await refresh(true); } catch(e) { retry.disabled = false; progress.append(node('p', e.message, 'error')); } };
     progress.append(retry);

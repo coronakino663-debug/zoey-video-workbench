@@ -232,7 +232,7 @@ class Workflow:
                 return saved['words']
         return []
 
-    def update_progress(self, pid, source_id, stage, **values):
+    def update_progress(self, pid, source_id, stage, source_cards=None, **values):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             prep = self._preparation(db, pid)
@@ -248,21 +248,30 @@ class Workflow:
                         source['processing'] = processing.advance(previous, 'analysis', stage,
                             cached=values.get('cache_reused', False), **meta)
                     source.update(stage=stage, **values)
+                    if source_cards is not None:
+                        source['screening_saved'] = True
                     if stage!='failed' and 'error' not in values:source['error']=None
+            if source_cards:
+                known = {c['id'] for c in prep['candidates']}
+                for card in source_cards:
+                    if card['id'] not in known:
+                        prep['candidates'].append(card)
+                        known.add(card['id'])
             prep['completed_sources'] = sum(s['stage'] in ('done', 'failed') for s in prep['sources'])
             self._save(db, prep)
 
-    def finish_recognition(self, pid, candidates, errors):
+    def finish_recognition(self, pid, errors):
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             prep = self._preparation(db, pid)
-            prep['candidates'] = candidates
+            candidates = prep['candidates']
             has_transcript = any(source.get('transcript_ready') for source in prep['sources'])
             prep['recognition_complete'] = bool(candidates) or has_transcript
             prep['state'] = 'recognized' if prep['recognition_complete'] else 'failed'
             prep['stage'] = '识别完成，等待修改确认' if candidates else '转写完成，待人工补选高光' if has_transcript else '未生成可审核文案'
             prep['error'] = '\n'.join(errors) or None
             self._save(db, prep)
+            return bool(candidates)
 
     def _candidate(self, prep, cid):
         card = next((c for c in prep['candidates'] if c['id'] == cid), None)
@@ -352,13 +361,13 @@ class Workflow:
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             prep = self._preparation(db, pid)
-            partial = prep['state'] == 'recognized' and any(s.get('stage') == 'failed' for s in prep['sources'])
+            partial = prep['state'] == 'recognized' and any(s.get('stage') == 'failed' or s.get('screening_incomplete') for s in prep['sources'])
             if prep['state'] != 'failed' and not partial:
                 raise ValueError('只有识别失败或包含失败素材的准备记录可以重试；已有候选请继续修改与确认')
             prep.update(state='queued', stage='等待补充识别失败素材' if partial else '等待识别重试',
                         error=None, recognition_complete=False)
             for source in prep['sources']:
-                if partial and source.get('stage') == 'done' and source.get('transcript_ready'):
+                if partial and source.get('stage') == 'done' and not source.get('screening_incomplete') and source.get('transcript_ready'):
                     continue
                 source.pop('processing', None)
                 source.update(stage='queued', error=None)
@@ -378,6 +387,9 @@ class Workflow:
                 if not prep['recognition_complete']:
                     prep.update(state='queued', stage='等待恢复分析', completed_sources=0)
                     for source in prep['sources']:
+                        if source.get('stage')=='done' and source.get('screening_saved'):
+                            prep['completed_sources'] += 1
+                            continue
                         source.pop('processing', None)
                         source['stage'] = 'queued'
                     self._save(db, prep)
@@ -522,15 +534,18 @@ class Worker:
                     # A crash after saving candidates must not regenerate over a saved human edit.
                     self.workflow.finish_job(job)
                     return True
-                cards = list(prep.get('candidates', [])) if any(
-                    s.get('stage') == 'done' and s.get('transcript_ready') for s in prep['sources']
-                ) else []
                 errors = []
                 for source in prep['sources']:
                     if source.get('stage') == 'done' and source.get('transcript_ready'):
                         continue
                     try:
+                        source_cards = []
+                        screening_failure = None
+
                         def progress(stage, **values):
+                            nonlocal screening_failure
+                            if values.get('screening_incomplete'):
+                                screening_failure = values['screening_note']
                             self.workflow.update_progress(prep['id'], source['id'], stage, **values)
                         words = self.workflow.transcript_words(source,prep['id']) if source.get('transcript_ready') else []
                         if words:
@@ -548,13 +563,15 @@ class Worker:
                         self.workflow.save_transcript(source, words, prep['id'])
                         progress('转写完成，准备高光筛选', transcript_ready=True, processing=dict(phase='screen', workload=max(1, words[-1]['end']-words[0]['start'])))
                         if self.screen:
-                            progress('Zoey 高光筛选', processing=dict(phase='screen'))
+                            progress('Zoey 高光筛选', processing=dict(phase='screen'), screening_note=None, screening_incomplete=False)
                             if self.screen is select_highlights:
                                 from .highlight_cache import select
                                 selections = select(words,prep.get('theme'),progress,prep.get('targetDuration'),self.workflow.root/'data/highlight-cache',lock=self.resource_lock)
                             else:
                                 with self.resource_lock:
                                     selections = self.screen(words, prep.get('theme'), progress)
+                            if screening_failure and not selections:
+                                raise ValueError(screening_failure)
                             if not selections:
                                 progress('转写完成，待人工补选高光', screening_note='按 Zoey 规则未推荐完整高光，全文可供人工补选')
                             for selection in selections:
@@ -565,18 +582,18 @@ class Worker:
                                             selection_method='Zoey SOP · 本地 AI 初筛', warnings=[selection['check']],
                                             highlight={key:selection[key] for key in ('theme','label','why','check','start','end','fillers')})
                                 card['revision'] = revision(card)
-                                cards.append(card)
+                                source_cards.append(card)
                         else:
-                            cards.extend(extracted)
-                        progress('done')
+                            source_cards.extend(extracted)
+                        progress('done', source_cards=source_cards)
                     except TaskDeleted:
                         raise
                     except Exception as exc:
                         message = f"{source['name']}：{exc}"
                         errors.append(message)
                         self.workflow.update_progress(prep['id'], source['id'], 'failed', error=str(exc))
-                self.workflow.finish_recognition(prep['id'], cards, errors)
-                self.workflow.finish_job(job, '\n'.join(errors) if not cards else None)
+                have_cards = self.workflow.finish_recognition(prep['id'], errors)
+                self.workflow.finish_job(job, '\n'.join(errors) if not have_cards else None)
             elif job['kind'] == 'stage03':
                 from pipeline.stage03 import render_job
                 render_job(self.workflow, job['target_id'])

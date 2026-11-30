@@ -50,7 +50,7 @@ def make_fixture(workflow, prep):
                   duration=round(float(meta.duration or words[-1]['end']*1000)),
                   width=meta.width, height=meta.height, fps=float(meta.frame_rate or 25),
                   color=meta.color_primaries or '待核对', depth=meta.bit_depth or '待核对',
-                  codec=meta.format, bytes=source['size'], wave=[])
+                  codec=meta.format, bytes=source['size'], wave=[], screeningNote=source.get('screening_note') if source.get('screening_incomplete') else None)
         result['sources'][source['id']]=info
         offset=index*1000000
         result['words'].extend([[offset+w['ordinal'],round(w['start']*1000),round(w['end']*1000),w['text'],source['id']] for w in words])
@@ -67,7 +67,7 @@ def make_fixture(workflow, prep):
             originId=card['id'], label=(highlight.get('label') or card['title'])[:70],
             theme=highlight.get('theme') or prep.get('theme','待整理'),
             why=highlight.get('why') or card.get('selection_method','原话候选，待人工筛选'),
-            note=highlight.get('check') or '；'.join(card.get('warnings',[])),
+            note='；'.join(filter(None, (highlight.get('check') or '；'.join(card.get('warnings',[])), result['sources'][source_id]['screeningNote']))),
             first=offset+card['words'][0]['ordinal'], last=offset+card['words'][-1]['ordinal'],
             method='AI 初筛' if highlight else '原话分段 · 待初筛'))
     # A source whose topic model failed still exposes its full transcript for manual selection.
@@ -183,10 +183,13 @@ class TaskEditor:
         known={c.get('originId') for c in fixture['clips']}
         added=[c for c in prep['candidates'] if c['id'] not in known and c.get('state')!='discarded']
         missing_sources=any(s.get('transcript_ready') and s['id'] not in fixture['sources'] for s in prep['sources'])
-        if not added and not missing_sources:return
+        notes_changed = any(s['id'] in fixture['sources'] and
+            fixture['sources'][s['id']].get('screeningNote') != (s.get('screening_note') if s.get('screening_incomplete') else None)
+            for s in prep['sources'])
+        if not (added or missing_sources or notes_changed):return
         fresh=make_fixture(self.workflow,prep)
         # A failed retry may have no transcript yet; avoid bumping revisions on polls.
-        if not added and not (fresh['sources'].keys()-fixture['sources'].keys()):return
+        if not (added or notes_changed or fresh['sources'].keys()-fixture['sources'].keys()):return
         with sqlite3.connect(store,timeout=12) as db:
             db.execute('BEGIN IMMEDIATE')
             state=json.loads(db.execute('SELECT body FROM review WHERE id=1').fetchone()[0])
@@ -197,7 +200,11 @@ class TaskEditor:
             else:
                 # Keep all edited/frozen clip IDs and append recovered AI candidates/words.
                 for sid, info in fresh['sources'].items():
-                    fixture['sources'].setdefault(sid, info)
+                    fixture['sources'].setdefault(sid, info)['screeningNote']=info.get('screeningNote')
+                new_notes = {card['originId']:card['note'] for card in fresh['clips'] if card.get('originId')}
+                for card in fixture['clips']:
+                    if card.get('originId') in new_notes:
+                        card['note'] = new_notes[card['originId']]
                 known_words={w[0] for w in fixture['words']}
                 fixture['words'].extend(w for w in fresh['words'] if w[0] not in known_words)
                 fixture['words'].sort(key=lambda w:w[0])
@@ -215,7 +222,7 @@ class TaskEditor:
     def page(self,pid):
         fixture,_,_=self.session(pid)
         prep=self.workflow.get_preparation(pid)
-        page_fixture=dict(fixture,analysisFailed=prep['state']=='failed',hasFailedSources=any(s.get('stage')=='failed' for s in prep['sources']))
+        page_fixture=dict(fixture,analysisFailed=prep['state']=='failed',hasFailedSources=any(s.get('stage')=='failed' or s.get('screening_incomplete') for s in prep['sources']))
         return self._template().replace('__FIXTURE__',json.dumps(page_fixture,ensure_ascii=False).replace('<','\\u003c')).encode()
 
     def state(self,pid):

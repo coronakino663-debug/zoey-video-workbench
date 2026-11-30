@@ -404,7 +404,14 @@ class Finishing:
 
     def etag(self):
         with self.db() as db:
-            return '"cuts-'+str(db.execute('SELECT rev FROM finish_rev WHERE id=1').fetchone()[0])+'"'
+            revision = db.execute('SELECT rev FROM finish_rev WHERE id=1').fetchone()[0]
+        stamps = []
+        for path in (JY_ROOT, JY_ROOT/'root_meta_info.json'):
+            try:
+                stamps.append(path.stat().st_mtime_ns)
+            except OSError:
+                stamps.append(0)
+        return f'"cuts-{revision}-{stamps[0]}-{stamps[1]}"'
 
     def bind_sound(self,kind,stream,size):
         if kind not in timeline.BASE_SOUNDS or not 0<size<=16*1024*1024:raise ValueError('请选择 16 MB 以内的本地音效')
@@ -451,12 +458,19 @@ class Finishing:
         return dict(ok=True)
 
     def listing(self):
+        markers = jianying_names.library_markers(JY_ROOT)
+        index = jianying_names.library_index(JY_ROOT)
         with self.db() as db:
             rows=[]
             handoffs=[]
             for r in db.execute('SELECT * FROM cuts ORDER BY created DESC'):
                 p=json.loads(r['plan'] or r['base'])
                 entry=dict(id=r['id'],clip=r['clip'],version=r['ver'],created=r['created'],options=json.loads(r['options']),status=r['status'],phase=r['phase'],elapsed=r['elapsed'],modelSeconds=r['model_seconds'],draft=r['draft'],draftError=r['draft_error'],name=p['projectName'],title=p['title'],duration=p['duration'],effect=p.get('effect'),proposal=p.get('proposal'),model=p.get('model'),captions=p['captions'],ranges=p['ranges'],nodes=p.get('nodes',[]),template=p.get('template'),subtitleY=p.get('subtitleY',188.8),sounds=p.get('sounds',{}),visualLanguage=p.get('visualLanguage'),titleStyle=p.get('titleStyle'),soundEvents=p.get('soundEvents',[]),profile=p.get('profile',''),subject=p.get('subject'),faceReview=[{k:v for k,v in item.items() if k!='guestSamples'} for item in p.get('faceReview',[])],reactionAsset=p.get('reactionAsset',''),agent=p.get('agent'))
+                installed = markers.get(r['id'], [])
+                if len(installed) == 1:
+                    entry['draftName'] = jianying_names.native_name(installed[0], index)
+                    entry['draftMedia'] = jianying_names.installed_filenames(installed[0], self.folder/r['id']/'draft')
+                entry['videoTitle'] = jianying_names.video_title(p)
                 entry['guestSticker']=p.get('guestSticker')
                 entry['guestStickerCount']=len(p.get('guestStickerTracks',[]))
                 entry['fontNames']={role:item['name'] for role,item in p.get('fonts',{}).get('roles',{}).items()}
@@ -514,16 +528,23 @@ class Finishing:
         marker='.workbench-version'
         with self.native_lock:
             target=jianying_names.installed_target(JY_ROOT,key,legacy_name)
-            name=jianying_names.display_name(JY_ROOT,target,plan)
-            if not target.exists():
+            if target.exists():
+                if not (target/marker).is_file() or (target/marker).read_text()!=key:
+                    raise ValueError('剪映中已有同名工程，请保留原工程并检查草稿库')
+                # Native editors can move, rename or encrypt an installed draft.
+                name = jianying_names.native_name(target, jianying_names.library_index(JY_ROOT))
+            else:
+                name = jianying_names.display_name(JY_ROOT, target, plan)
+                target = JY_ROOT/name
                 with tempfile.TemporaryDirectory(dir=JY_ROOT,prefix='.workbench-') as temp:
                     staged=Path(temp)/target.name
                     shutil.copytree(self.folder/key/'draft',staged)
                     media_dir=staged/'assets'
                     media_dir.mkdir()
-                    plan=json.loads(r['plan'])
-                    if fingerprint(plan['source']['path'])!=plan['source']:
-                        raise ValueError('原片有变化，请重新关联原片')
+                    original = Path(plan['source']['path'])
+                    if original.exists() or not plan.get('subject'):
+                        if not original.is_file() or fingerprint(original)!=plan['source']:
+                            raise ValueError('原片已移动或有变化，请重新关联原片')
                     if plan.get('subject'):
                         inputs=[*sorted((self.folder/key).glob('protected-*.mp4')),*sorted((self.folder/key).glob('draft-protected-*.mp4')),*sorted((self.folder/key).glob('*.wav'))]
                     else:inputs=[Path(plan['source']['path']),*sorted((self.folder/key).glob('*.wav'))]
@@ -532,6 +553,14 @@ class Finishing:
                     inputs.extend(sorted((self.folder/key/'fonts').glob('*.ttf')))
                     inputs.extend(self.folder/key/t['file'] for t in plan.get('guestStickerTracks',[]))
                     inputs.extend(sorted((self.folder/key).glob('diagram-*.png')))
+                    content = staged/'draft_info.json'
+                    document = json.loads(content.read_text())
+                    media_names = jianying_names.label_main_media(document, name, inputs)
+                    available = {source.resolve() for source in inputs if source.is_file()}
+                    referenced = {Path(item['path']).resolve() for kind in ('videos','audios')
+                                  for item in document['materials'].get(kind,[]) if item.get('path')}
+                    if not (media_names.keys() | referenced) <= available:
+                        raise ValueError('草稿引用的画面或音频缺失，请检查本版素材后重试')
                     replacements={}
                     title_resource=native_title.prepare(self.folder/key,plan)
                     if title_resource:
@@ -540,25 +569,23 @@ class Finishing:
                         shutil.copytree(title_resource,local_title)
                         replacements[str(title_resource.resolve())]=str(target/'assets/native-title'/title_resource.name)
                     for source in inputs:
-                        local=media_dir/source.name
+                        filename = media_names.get(source.resolve(), source.name)
+                        local = media_dir/filename
                         # APFS can give the app an independent local file without duplicating blocks.
                         clone=subprocess.run(['/bin/cp','-c',str(source),str(local)],capture_output=True)
                         if clone.returncode:shutil.copy2(source,local)
-                        replacements[str(source)]=str(target/'assets'/source.name)
-                        replacements[str(source.resolve())]=str(target/'assets'/source.name)
-                    content=staged/'draft_info.json'
-                    content.write_text(encode(font_resources.relocate_resources(json.loads(content.read_text()),replacements)))
+                        replacements[str(source)]=str(target/'assets'/filename)
+                        replacements[str(source.resolve())]=str(target/'assets'/filename)
+                    content.write_text(encode(font_resources.relocate_resources(document,replacements)))
                     meta_file=staged/'draft_meta_info.json'
                     meta=json.loads(meta_file.read_text())
                     meta.update(draft_name=name,draft_fold_path=str(target),draft_root_path=str(JY_ROOT))
                     meta_file.write_text(encode(meta))
+                    (staged/'.workbench-media.json').write_text(encode(dict(main=list(media_names.values()))))
                     (staged/marker).write_text(key)
                     os.rename(staged,target)
-            elif not (target/marker).is_file() or (target/marker).read_text()!=key:
-                raise ValueError('剪映中已有同名工程，请保留原工程并检查草稿库')
-            jianying_names.sync_name(JY_ROOT,target,key,name)
             subprocess.run(['/usr/bin/open','-a',str(APP)],check=True,timeout=15)
-        return dict(name=name)
+        return dict(name=name, media=jianying_names.installed_filenames(target, self.folder/key/'draft'))
 
     def import_return(self,key,filename,stream,size):
         self.ready(key)

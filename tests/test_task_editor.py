@@ -1,3 +1,4 @@
+import json
 import copy
 import tempfile
 import threading
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from pipeline.workflow import Workflow,Worker
+from pipeline.highlights import select_highlights
 from review_engine.tasks import TaskEditor,make_fixture,blank_state,validate_state
 from review_engine.finishing import frozen_plan,source_units
 
@@ -38,6 +40,58 @@ class TaskEditorTest(unittest.TestCase):
         fixture=make_fixture(self.wf,prep)
         self.assertEqual(len(fixture['clips']),2)
         self.assertTrue(all(c['method']=='原片全文 · 待人工初筛' for c in fixture['clips']))
+
+    def test_one_source_displays_all_highlights_from_partial_screening(self):
+        limit = {'min': 20, 'max': 40}
+        prep = self.wf.create_preparation({'paths': self.paths[:1], 'name': '测试',
+                                           'theme': '复盘', 'targetDuration': limit})
+        worker = Worker(self.wf, recognize=self.recognize, screen=select_highlights)
+        worker.recognize = lambda *_: {'segments': [{'words': [
+            {'start': 30*i, 'end': 30*i+25, 'word': f'第{i+1}个独立案例。'} for i in range(3)
+        ]}]}
+
+        def select(words, theme, progress, target, directory, **kwargs):
+            self.assertEqual(target, limit)
+            progress('高光筛选有未完成区间', screening_incomplete=True, screening_note='测试区间待复核')
+            return [dict(words=[w], start=w['start'], end=w['end'], theme=theme, label=w['text'],
+                         why='完整', check='待核听', fillers=[]) for w in words]
+
+        with patch('pipeline.workflow.unload_model'), patch('pipeline.highlight_cache.select', side_effect=select):
+            worker.run_once()
+
+        prep = self.wf.get_preparation(prep['id'])
+        self.assertEqual(prep['state'], 'recognized')
+        clips = make_fixture(self.wf, prep)['clips']
+        self.assertEqual([c['label'] for c in clips], [f'第{i+1}个独立案例。' for i in range(3)])
+        self.assertTrue(all(c['method'] == 'AI 初筛' and '测试区间待复核' in c['note'] for c in clips))
+
+    def test_partial_source_can_retry_and_preserve_frozen_editor_and_old_card(self):
+        def partial(words,theme,progress):
+            progress('一批失败',screening_incomplete=True,screening_note='测试区间失败')
+            return [dict(words=words[:1],start=words[0]['start'],end=words[0]['end'],
+                         label='第一条',theme='主题',why='依据',check='核听',fillers=[])]
+        prep=self.prepared(paths=self.paths[:1],screen=partial); pid=prep['id']
+        original=prep['candidates'][0]
+        template=patch.object(TaskEditor,'_template',return_value='__FIXTURE__')
+        template.start();self.addCleanup(template.stop)
+        editor=TaskEditor(self.wf,threading.RLock())
+        self.addCleanup(editor.close)
+        fixture,_,_=editor.session(pid)
+        state=editor.state(pid);state['state']=self.confirmed(fixture,'01');editor.save(pid,state)
+        self.assertTrue(json.loads(editor.page(pid))['hasFailedSources'])
+        self.wf.retry(pid)
+        def finish(words,theme,progress):
+            # Include the existing cut again, then one recovered cut from the same source.
+            return [dict(words=[w],start=w['start'],end=w['end'],label='重试',theme='主题',why='依据',check='核听',fillers=[]) for w in words]
+        Worker(self.wf,recognize=lambda *_:self.fail('must reuse task transcript'),screen=finish).run_once()
+        after=self.wf.get_preparation(pid)
+        self.assertEqual(len(after['candidates']),2)
+        self.assertEqual(after['candidates'][0],original)
+        page=json.loads(editor.page(pid))
+        self.assertFalse(page['hasFailedSources'])
+        self.assertFalse(any('测试区间失败' in c['note'] for c in page['clips']))
+        self.assertEqual(len(page['clips']),2)
+        self.assertEqual(editor.state(pid)['state']['edits']['01'],state['state']['edits']['01'])
 
     def test_multiple_sources_have_distinct_word_ids_and_cannot_be_cross_spliced(self):
         fixture=make_fixture(self.wf,self.prepared())

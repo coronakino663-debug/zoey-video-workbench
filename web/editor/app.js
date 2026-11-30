@@ -169,15 +169,17 @@ video.addEventListener('error',()=>{$('vmsg').textContent='原片未加载。请
 new ResizeObserver(draw).observe($('wave'));
 function lineCards(){const list=s.step===1?allClips():keptClips();
  return list.map(c=>{const sel=c.id===s.focus,dec=s.decisions[c.id];const v=s.edits[c.id];const hand=v?.versions.find(x=>x.id===v.handoff);
+ const source=c.manual?'人工补选':c.method;
  const label=dec==='drop'?'已移出':dec==='keep'?(hand&&equal(hand.d,v.d)?'已确认':v?.versions.length?'编辑中':'已保留'):'待初筛';
- return btn('focus','<span class="id">'+c.id+'</span><span class="grow"><strong>'+h(s.step===2&&v?.d.name?v.d.name:c.label)+'</strong><small>'+h(c.theme)+' · '+(s.step===2&&v?'剪后 '+duration(total(ranges(c,v.d))):duration(total(rawRange(c))))+' · '+label+'</small></span>','clip'+(sel?' on':''),'data-id="'+c.id+'" aria-pressed="'+sel+'"')
+ return btn('focus','<span class="id">'+c.id+'</span><span class="grow"><strong>'+h(s.step===2&&v?.d.name?v.d.name:c.label)+'</strong><small>'+h(s.step===1&&source?source:c.theme)+' · '+(s.step===2&&v?'剪后 '+duration(total(ranges(c,v.d))):duration(total(rawRange(c))))+' · '+label+'</small></span>','clip'+(sel?' on':''),'data-id="'+c.id+'" aria-pressed="'+sel+'"')
  }).join('')
 }
 function left(){
- return '<div class="head spread"><h2>'+(s.step===1?'高光候选':'已保留高光')+'</h2><span class="pill">'+(s.step===1?allClips().length:keptClips().length)+' 条</span></div><div class="cliplist">'+lineCards()+'</div><div class="block stack">'+btn('source','素材信息与预检','quiet full')+(s.step===1?btn('full','从完整转写补选','quiet full'):btn('step1','← 返回素材与分析','quiet full'))+'</div>'
+ const aiCount=allClips().filter(c=>c.method==='AI 初筛'&&!c.manual).length;
+ return '<div class="head spread"><h2>'+(s.step===1?'高光候选':'已保留高光')+'</h2><span class="pill">'+(s.step===1?'AI 初筛 '+aiCount:keptClips().length)+' 条</span></div><div class="cliplist">'+lineCards()+'</div><div class="block stack">'+btn('source','素材信息与预检','quiet full')+(s.step===1?btn('full','从完整转写补选','quiet full'):btn('step1','← 返回素材与分析','quiet full'))+'</div>'
 }
 function cardPanel(){
- const c=clip(),u=units(c);return '<div class="sub"><div class="spread"><h2>内容卡</h2><span class="pill">'+(c.manual?'手动补选':h(c.method||'AI 初筛'))+'</span></div><small>AI 初筛概括 · 请对照下方原话核对</small><p class="quote">'+h(c.why)+'</p><div class="metric"><div><small>源片区间</small><b style="font-size:12px">'+time(u[0].a)+' – '+time(u.at(-1).b)+'</b></div><div><small>片段时长</small><b>'+duration(total(rawRange(c)))+'</b></div></div></div><details class="sub"><summary>首尾原话与完整候选转写</summary><dl class="outline"><dt>开头原话</dt><dd>'+h(rows(u)[0].map(w=>w.x).join(''))+'</dd><dt>结尾原话</dt><dd>'+h(rows(u).at(-1).map(w=>w.x).join(''))+'</dd><dt>完整原话</dt><dd>'+h(u.map(w=>w.x).join(''))+'</dd></dl></details>'
+ const c=clip(),u=units(c);return '<div class="sub"><div class="spread"><h2>内容卡</h2><span class="pill">'+(c.manual?'手动补选':h(c.method||'候选片段'))+'</span></div><small>'+(c.method==='AI 初筛'&&!c.manual?'AI 初筛概括 · 请对照下方原话核对':'请对照下方原话核对')+'</small><p class="quote">'+h(c.why)+'</p><div class="metric"><div><small>源片区间</small><b style="font-size:12px">'+time(u[0].a)+' – '+time(u.at(-1).b)+'</b></div><div><small>片段时长</small><b>'+duration(total(rawRange(c)))+'</b></div></div></div><details class="sub"><summary>首尾原话与完整候选转写</summary><dl class="outline"><dt>开头原话</dt><dd>'+h(rows(u)[0].map(w=>w.x).join(''))+'</dd><dt>结尾原话</dt><dd>'+h(rows(u).at(-1).map(w=>w.x).join(''))+'</dd><dt>完整原话</dt><dd>'+h(u.map(w=>w.x).join(''))+'</dd></dl></details>'
 }
 function rightOne(){
  const c=clip(),kept=allowed(c);return '<div class="head spread"><h2>初筛决定</h2><span class="pill '+(kept?'good':'')+'">'+(kept?'已保留':s.decisions[c.id]==='drop'?'已移出':'待处理')+'</span></div><div class="sub stack"><h3>表达主题</h3><p>'+h(c.theme)+'</p><div class="help warning"><strong>核听与画面依赖</strong><small>AI 初筛基于转写，数字和术语仍需对照原声。</small><p>'+h(c.note)+'</p></div><div class="btns">'+btn('enter',kept?'进入 02 文案编辑 →':'保留并进入 02 →','primary')+'<div class="row">'+btn('keep',kept?'已保留':'仅保留','grow',kept?'disabled':'')+btn('drop',s.decisions[c.id]==='drop'?'恢复待选':'移出待选','quiet grow')+'</div></div></div><div class="sub stack"><h3>本批进度</h3><small>已保留 '+keptClips().length+' / '+allClips().length+' 条 · 片号跨阶段保留</small></div>'
@@ -231,7 +233,7 @@ function render(media=false){
  if(finishing){stop();drawFinish();readFinish();return}
  clearTimeout(finishPoll);$('finishVideo').pause();
  $('left').innerHTML=left();$('center').innerHTML=s.step===1?cardPanel():editPanel();$('right').innerHTML=s.step===1?rightOne():rightTwo();
- if(s.step===1&&(data.analysisFailed||data.hasFailedSources))$('right').insertAdjacentHTML('afterbegin','<div class="sub stack"><strong class="amber">'+(data.analysisFailed?'AI 分析失败':'部分素材分析失败')+'</strong><small>原始转写仍可审阅。重试仅重跑失败素材并保留已有审稿，恢复的高光追加到列表。</small>'+btn('retryAnalysis','重试 AI 分析','primary')+'</div>');
+ if(s.step===1&&(data.analysisFailed||data.hasFailedSources))$('right').insertAdjacentHTML('afterbegin','<div class="sub stack"><strong class="amber">'+(data.analysisFailed?'AI 分析失败':'部分高光筛选未完成')+'</strong><small>原始转写仍可审阅。重试会保留已有审稿，从未完成的素材中补选高光。</small>'+btn('retryAnalysis','重试 AI 分析','primary')+'</div>');
  if(media)syncMedia();else $('viewerTitle').textContent=s.step===2?editor().d.name:clip().label;
 }
 function storeVersion(c,kind){
