@@ -1,0 +1,24 @@
+name: Deployment checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  packaging:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Public content boundary
+        run: python -B deploy/check_public.py .
+      - name: Deployment regression tests
+        run: python -B -m unittest discover -s deploy/tests -v
+      - name: Shell syntax and read-only plan
+        run: |
+          bash -n setup.command start.command doctor.command deploy/setup.sh
+          bash setup.command --plan
+      - name: Application syntax (no media or models)
+        run: python -B -c 'import ast,pathlib; [ast.parse(p.read_text(),filename=str(p)) for folder in ("pipeline","review_engine","server","deploy") for p in pathlib.Path(folder).rglob("*.py")]'
