@@ -175,6 +175,7 @@ class OptimizationTests(unittest.TestCase):
                                 agent=dict(summary='开场包装', model='qwen3.5:9b'), modelSeconds=42.0)
 
                 with patch('review_engine.finishing.fingerprint', return_value=fp), \
+                     patch('review_engine.finishing.color_conversion.prepare'), \
                      patch('review_engine.finishing.rea_agent.propose', side_effect=fake_propose), \
                      patch('review_engine.finishing.zoey_media.locate'), \
                      patch('review_engine.finishing.zoey_media.render'):

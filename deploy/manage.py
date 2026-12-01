@@ -93,6 +93,16 @@ def doctor(deep=False, emit_json=False):
     add('Python 依赖锁', not missing, '; '.join(missing) or '全部匹配')
     for name in ('ffmpeg', 'ffprobe', 'git', 'xcrun'):
         add(name, shutil.which(name) is not None, shutil.which(name) or '未找到')
+    try:
+        import imageio_ffmpeg
+        result = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), '-hide_banner', '-filters'],
+                                capture_output=True, text=True, timeout=15)
+        names = {line.split()[1] for line in result.stdout.splitlines() if len(line.split()) >= 2}
+        missing_filters = {'zscale', 'tonemap', 'sidedata'} - names
+        add('HDR 自动适配', result.returncode == 0 and not missing_filters,
+            '锁定的渲染器支持色调映射' if not missing_filters else '渲染器缺少：' + ', '.join(sorted(missing_filters)))
+    except (ImportError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        add('HDR 自动适配', False, '请核对 imageio-ffmpeg 安装：' + str(exc)[:200])
     for model in lock['whisper']:
         folder = ROOT / 'models/huggingface/hub' / ('models--' + model['repo'].replace('/', '--'))
         ref = folder / 'refs/main'

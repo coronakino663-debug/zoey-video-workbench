@@ -18,7 +18,7 @@ BASE = Path(__file__).resolve().parent
 from pipeline import stage03, stage03_draft, stage03_media
 from pipeline.workflow import fingerprint, TaskDeleted
 from pipeline import processing_progress as processing
-from pipeline import draft_sources, jianying_names
+from pipeline import draft_sources, jianying_names, color_conversion
 from pymediainfo import MediaInfo
 
 LEGACY_GROUPS = set('人机结合 套牢 要么 多丹 空丹 被套 对吧 是不是 下不进去 下不进 指着 磁舱 止营 好吧 上方 下方 突破 震荡 仓位 尾舱 钱高 钱低 挂单 止损 止盈 对不对'.split())
@@ -192,7 +192,7 @@ class Finishing:
         with self.db() as db:
             state=json.loads(db.execute('SELECT body FROM review WHERE id=1').fetchone()[0])
         plan=frozen_plan(state,payload['clip'],payload['version'],self.fixture)
-        _,_,fps,_=stage03_media.media_shape(plan['source']['path'])
+        _,_,fps,_=stage03_media.media_shape(plan['source']['path'],allow_hdr=True)
         result=protection.inspect(plan['source']['path'],plan['ranges'],fps,payload['part'],payload['frame'])
         result['scope']=digest([plan['source'],plan['ranges'],plan['confirmedAt']])
         return result
@@ -263,7 +263,7 @@ class Finishing:
                 # Legacy clients may still submit explicit anchors; never reuse them implicitly.
                 if not isinstance(selection,dict) or selection.get('scope')!=scope:
                     raise ValueError('人物保护设置已过期，请刷新页面后重试')
-                _,_,fps,_=stage03_media.media_shape(plan['source']['path'])
+                _,_,fps,_=stage03_media.media_shape(plan['source']['path'],allow_hdr=True)
                 plan['subject']=dict(protection.check(selection,plan['ranges'],fps),scope=scope,revision=protection.VERSION)
             if plan.get('profile'):plan['textDesign']='reference-frame-v1'
             from . import guest_sticker
@@ -335,12 +335,14 @@ class Finishing:
             modern=plan['template'].startswith('zoey-seven-')
             folder=self.folder/key
             folder.mkdir(exist_ok=True)
+            color_conversion.prepare(folder,plan,lambda message:self._progress(key,message))
             if modern:
                 plan.setdefault('nodes',[])
                 if opts.get('engine')==rea_agent.ENGINE:
                     suggestion_id=digest([plan['agentIdentity'],plan.get('source',{}).get('edge_sha256',''),plan['ranges'],
                                           plan['captions'],plan['speech'],plan['reviewNote'],
-                                          plan.get('transcriptReview',{}),plan.get('profile',''),plan.get('profileRevision','')])
+                                          plan.get('transcriptReview',{}),plan.get('profile',''),plan.get('profileRevision','')]
+                                         +([plan['colorConversion']['revision']] if plan.get('colorConversion') else []))
                     with self.db() as db:
                         hit=db.execute('SELECT data FROM suggestions WHERE id=?',(suggestion_id,)).fetchone()
                     if hit:
@@ -488,6 +490,7 @@ class Finishing:
                 entry['fontNames']={role:item['name'] for role,item in p.get('fonts',{}).get('roles',{}).items()}
                 entry['draftWarnings']=native_visual.warnings(p)
                 entry['audit']=p.get('audit')
+                entry['colorAdaptation']=p.get('colorConversion',{}).get('label')
                 if r['handoff_number'] is not None:
                     entry['handoffNumber']=r['handoff_number']
                     handoffs.append(entry)
@@ -583,7 +586,12 @@ class Finishing:
                         draft_sources.check(plan['source'])
                     if plan.get('subject'):
                         inputs=[*sorted((self.folder/key).glob('protected-*.mp4')),*sorted((self.folder/key).glob('draft-protected-*.mp4')),*sorted((self.folder/key).glob('*.wav'))]
-                    else:inputs=[Path(plan['source']['path']),*sorted((self.folder/key).glob('*.wav'))]
+                    else:
+                        # The draft already chose its rendition. Resolve its shared
+                        # cache after migration, without changing the frozen plan.
+                        if plan.get('colorConversion'):
+                            color_conversion.prepare(self.folder/key,plan)
+                        inputs=[Path(color_conversion.working_source(plan)),*sorted((self.folder/key).glob('*.wav'))]
                     if not plan.get('subject') and plan.get('reactionAsset') and any(n['enabled'] and n['type']=='reaction' for n in plan.get('nodes',[])):
                         inputs.append(self.folder/'reaction-media'/(plan['reactionAsset']+'.mp4'))
                     inputs.extend(sorted((self.folder/key/'fonts').glob('*.ttf')))
@@ -593,6 +601,10 @@ class Finishing:
                     document = json.loads(content.read_text())
                     meta_file = staged/'draft_meta_info.json'
                     meta = json.loads(meta_file.read_text())
+                    saved_plan=json.loads(r['plan'])
+                    if not plan.get('subject') and saved_plan.get('colorConversion'):
+                        document=font_resources.relocate_resources(document,{
+                            color_conversion.working_source(saved_plan):color_conversion.working_source(plan)})
                     # A migrated workbench copy can still reference its former cut directory.
                     recorded = Path(meta.get('draft_fold_path', '')).parent
                     folder = self.folder/key

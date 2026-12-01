@@ -14,6 +14,7 @@ from . import visual_language as visual
 from . import source_words
 from . import edit_guidance
 from pipeline import stage03_media
+from pipeline.color_conversion import working_source
 
 ROOT = Path(__file__).resolve().parent
 INSTALL = Path.home()/'.local/share/rea-video'
@@ -81,7 +82,7 @@ def analysis_source(plan, folder):
     parts=[]
     for i,r in enumerate(plan['ranges']):
         name=f'analysis-part-{i}.mp4'
-        stage03_media.run(['-ss',r['sourceStart']/1000,'-i',plan['source']['path'],
+        stage03_media.run(['-ss',r['sourceStart']/1000,'-i',working_source(plan),
             '-t',(r['sourceEnd']-r['sourceStart'])/1000,'-map','0:v:0','-map','0:a:0',
             '-vf','scale=480:-2','-c:v','libx264','-preset','veryfast','-crf',24,
             '-c:a','aac','-b:a','96k',name],folder)
@@ -103,7 +104,7 @@ def frame_at(plan, cue, folder):
     # All code and paths are application-owned. Model input is only a validated cue index.
     subprocess.run([str(PYTHON),'-c',
         'import sys; from rea_video.media import extract_frame; extract_frame(sys.argv[1],float(sys.argv[2]),sys.argv[3],width=480)',
-        plan['source']['path'],str(source_ms/1000),str(path)],
+        working_source(plan),str(source_ms/1000),str(path)],
         env={**os.environ,'PATH':str(Path.home()/'.local/bin')+os.pathsep+os.environ.get('PATH','')},
         check=True, capture_output=True, timeout=30)
     from . import face_protection

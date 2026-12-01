@@ -279,5 +279,7 @@ def render_job(workflow,vid):
     folder.mkdir(parents=True,exist_ok=True)
     render_preview(folder,plan)
     check_source()
+    with workflow.db() as db:
+        db.execute('UPDATE live_cuts SET plan=? WHERE id=?',(encode(plan),vid))
     (folder/'plan.json').write_text(json.dumps(plan,ensure_ascii=False,indent=2))
     progress('预览已生成，待人工复审')

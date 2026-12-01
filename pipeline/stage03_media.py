@@ -10,6 +10,7 @@ import imageio_ffmpeg
 from pymediainfo import MediaInfo
 
 from pipeline.render import stamp
+from pipeline import color_conversion
 
 FONT='Heiti SC'
 FONT_MARK='Songti SC'
@@ -34,13 +35,13 @@ def run(args,folder):
         raise ValueError('视频处理失败：'+result.stderr.strip()[-550:])
 
 
-def media_shape(path):
+def media_shape(path, *, allow_hdr=False):
     info=MediaInfo.parse(str(path))
     if not info.video_tracks or not info.audio_tracks:
         raise ValueError('原片需要同时包含画面与原声')
     v=info.video_tracks[0]
-    if getattr(v,'hdr_format',None) or str(v.transfer_characteristics or '').lower() in ('pq','hlg') or int(v.bit_depth or 8)>8:
-        raise ValueError('此素材使用 HDR 或高位深，当前模板只验证了 SDR。请先核对色彩转换。')
+    if not allow_hdr and color_conversion.needs_conversion(v):
+        raise ValueError('此素材需要先完成 SDR 自动适配，请重新开始 AI 剪辑')
     w,h=int(v.width),int(v.height)
     if round(float(v.rotation or 0))%180==90:
         w,h=h,w
@@ -112,7 +113,7 @@ def write_ding(path):
 
 
 def render_preview(folder,plan):
-    src=plan['source']['path']
+    src=color_conversion.prepare(folder,plan)
     w,h,fps,meta=media_shape(src)
     # Keep source framing for the established portrait template.
     # The approved layout is portrait; scaling it onto landscape would distort the overlays.

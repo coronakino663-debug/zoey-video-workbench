@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image,ImageDraw
 from pymediainfo import MediaInfo
 import imageio_ffmpeg
+from pipeline.color_conversion import working_source
 from . import source_words,zoey_timeline
 
 
@@ -116,10 +117,13 @@ def inspect(folder,plan):
     voice_effects=voice_effect_evidence(path,plan)
     for row in voice_effects:
         if not row.get('filterDetected'):warnings.append(f"{row['startMs']/1000:.2f}–{row['endMs']/1000:.2f} 秒扩音器：{row['state']}。")
-    old=MediaInfo.parse(plan['source']['path']).video_tracks[0]
+    old=MediaInfo.parse(working_source(plan)).video_tracks[0]
     colour={k:[getattr(old,k,None),getattr(video,k,None)] for k in ('color_primaries','transfer_characteristics','matrix_coefficients','color_range')}
     for field,(src,out) in colour.items():
         if src and src!=out:warnings.append(f'色彩标记需复核：{field} {src} → {out or "未标记"}')
+    if plan.get('colorConversion'):
+        check('自动适配后保留 SDR 色彩标记',all(out=='BT.709' for field,(_,out) in colour.items() if field!='color_range') and video.color_range=='Limited','Rec.709 / Limited')
+        warnings.append('此版已自动适配 SDR，请核对肤色、屏幕文字与亮部细节；原片保留。')
     gaps=sum(len(part.get('uncertain',[])) for part in plan.get('faceReview',[]))
     if gaps:warnings.append(f'{gaps} 段人物位置不确定，需要核对旁人遮挡。')
     weak=sum(len(part.get('weakDetectionRanges',[])) for part in plan.get('faceReview',[]))

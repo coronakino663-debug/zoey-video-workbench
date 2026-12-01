@@ -13,6 +13,7 @@ import pyJianYingDraft as d
 from pyJianYingDraft import assets
 from pipeline.stage03_media import run, write_ding, media_shape, caption_x
 from pipeline.workflow import fingerprint
+from pipeline.color_conversion import prepare
 
 LOCK=threading.Lock()
 
@@ -35,7 +36,8 @@ def build(folder,plan):
     source=plan['source']
     if any(source[k]!=v for k,v in fingerprint(source['path']).items()):
         raise ValueError('原片已变化，请重新导入')
-    w,h,fps,_=media_shape(source['path'])
+    picture=prepare(folder,plan)
+    w,h,fps,_=media_shape(picture)
     # This library writes integer FPS only. Do not silently retime NTSC material.
     if not math.isclose(fps,round(fps),abs_tol=.001):
         raise ValueError('此帧率的剪映草稿尚待验证，网页 MP4 可继续使用')
@@ -45,7 +47,7 @@ def build(folder,plan):
     subs=script.append_track(d.TrackSpec(d.TrackType.text,'对白字幕'))
     vert=script.append_track(d.TrackSpec(d.TrackType.text,'左侧风险提示'))
     bottom=script.append_track(d.TrackSpec(d.TrackType.text,'底部风险提示'))
-    mat=d.VideoMaterial(source['path'])
+    mat=d.VideoMaterial(picture)
     def tr(a,b):
         return d.Timerange(a*1000,(b-a)*1000)
     fx=plan['effect']

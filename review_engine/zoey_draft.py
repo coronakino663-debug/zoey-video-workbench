@@ -21,6 +21,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import pyJianYingDraft as d
 from pyJianYingDraft import assets
 from pipeline.workflow import fingerprint
+from pipeline.color_conversion import prepare
 from pipeline.stage03_media import run,media_shape,caption_x,splice_fade_filter
 from .zoey_timeline import dialogue
 from .zoey_media import active,opening_parts,sound_file
@@ -28,7 +29,8 @@ from .zoey_media import active,opening_parts,sound_file
 def build(folder,plan):
     source=plan['source']
     if fingerprint(source['path'])!=source:raise ValueError('原片已变化')
-    w,h,fps,_=media_shape(source['path'])
+    picture=prepare(folder,plan)
+    w,h,fps,_=media_shape(picture)
     if not math.isclose(fps,round(fps),abs_tol=.001):raise ValueError('当前草稿需要整数帧率')
     script=d.ScriptFile(w,h,round(fps),False)
     tracks={}
@@ -69,7 +71,7 @@ def build(folder,plan):
         cuts=sorted(ends);return zip(cuts,cuts[1:])
     video=track('实拍画面',d.TrackType.video)
     voice=track('同期原声',d.TrackType.audio)
-    mat=None if plan.get('subject') else d.VideoMaterial(source['path'])
+    mat=None if plan.get('subject') else d.VideoMaterial(picture)
     source_materials=[]
     for i,r in enumerate(plan['ranges']):
         start,src=r['targetStart'],r['sourceStart'];end=start+r['sourceEnd']-src

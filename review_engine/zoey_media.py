@@ -52,6 +52,7 @@ def fit_text_groups(plan):
             n['textLayouts']=layouts
 
 def locate(plan,cache):
+    from pipeline.color_conversion import working_source
     samples={}
     def source_at(t):
         for r in plan['ranges']:
@@ -73,12 +74,12 @@ def locate(plan,cache):
     values={}
     if samples:
         cache.mkdir(exist_ok=True,parents=True)
-        dbfile=cache/(plan['source']['edge_sha256']+'.json')
+        dbfile=cache/(plan.get('colorConversion',{}).get('source',plan['source'])['edge_sha256']+'.json')
         if dbfile.is_file():values=json.loads(dbfile.read_text())
         missing=[str(a) for a in sorted(set(samples.values())) if str(a) not in values]
         binary=Path(__file__).with_name('landmarks')
         if missing and binary.is_file():
-            try:response=subprocess.run([str(binary),plan['source']['path'],*missing],capture_output=True,timeout=90)
+            try:response=subprocess.run([str(binary),working_source(plan),*missing],capture_output=True,timeout=90)
             except (OSError,subprocess.TimeoutExpired):response=None
             if response and response.returncode==0:
                 values.update(json.loads(response.stdout));dbfile.write_text(json.dumps(values))
@@ -262,9 +263,10 @@ def mask_image(tmp,n,w,h,strength):
     im=Image.new('RGBA',(w,h));im.putalpha(Image.fromarray(alpha));path=tmp/f"focus-{n['first']}.png";im.save(path);return path
 
 def render(folder,plan):
+    from pipeline.color_conversion import prepare
     from . import font_resources
     font_dir=font_resources.prepare(folder,plan)
-    src=plan['source']['path'];w,h,fps,meta=base.media_shape(src)
+    src=prepare(folder,plan);w,h,fps,meta=base.media_shape(src)
     if w>=h:raise ValueError('请先确认横屏素材的竖屏构图')
     tags=[]
     for flag,attr in [('-color_primaries','color_primaries'),('-color_trc','transfer_characteristics'),('-colorspace','matrix_coefficients')]:
