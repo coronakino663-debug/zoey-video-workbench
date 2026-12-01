@@ -1,6 +1,7 @@
 """Independent native diagram panels and progressive geometric layers."""
 from PIL import Image,ImageDraw
 from . import diagram_layout
+from pipeline.canvas_layout import Layout
 
 REVISION='zoey-native-diagram-20261126-v1'
 
@@ -9,11 +10,17 @@ def current(plan):return plan.get('nativeDiagram')==REVISION
 def assets(folder,plan,node,index,w,h):
     if not current(plan):return []
     width,height=diagram_layout.dimensions(plan);cx,cy=node['cardX'],node['cardY']
+    layout=Layout(plan)
     start,end=node['start'],node.get('displayEnd',node['end']);result=[]
     # Render geometry at the shared design resolution; transparent full canvases
     # retain the same origin as the source and are independently movable in Jianying.
     def save(name,at,paint):
         canvas=Image.new('RGBA',(720,1280));paint(ImageDraw.Draw(canvas))
+        if layout.wide:
+            expanded=Image.new('RGBA',(layout.w,1280))
+            dx,dy=layout.shift(node=node)
+            expanded.paste(canvas,(round(dx),round(dy)))
+            canvas=expanded
         file=f'diagram-{index}-{name}.png'
         canvas.resize((w,h),Image.Resampling.LANCZOS).save(folder/file)
         result.append(dict(file=file,name=name,start=at,end=end))

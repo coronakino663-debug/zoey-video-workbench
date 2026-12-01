@@ -16,6 +16,7 @@ from . import diagram_layout
 from PIL import Image
 
 from pipeline import stage03_media as base
+from pipeline.canvas_layout import Layout
 from pipeline.render import stamp
 from .zoey_timeline import beats, dialogue, SOUND_DIR
 
@@ -52,7 +53,7 @@ def fit_text_groups(plan):
             n['textLayouts']=layouts
 
 def locate(plan,cache):
-    from pipeline.color_conversion import working_source
+    from pipeline.media_inputs import working_source
     samples={}
     def source_at(t):
         for r in plan['ranges']:
@@ -74,7 +75,7 @@ def locate(plan,cache):
     values={}
     if samples:
         cache.mkdir(exist_ok=True,parents=True)
-        dbfile=cache/(plan.get('colorConversion',{}).get('source',plan['source'])['edge_sha256']+'.json')
+        dbfile=cache/(plan.get('mediaPreparation',{}).get('source',plan.get('colorConversion',{}).get('source',plan['source']))['edge_sha256']+'.json')
         if dbfile.is_file():values=json.loads(dbfile.read_text())
         missing=[str(a) for a in sorted(set(samples.values())) if str(a) not in values]
         binary=Path(__file__).with_name('landmarks')
@@ -115,8 +116,10 @@ def locate(plan,cache):
             n['points'].append([round(min(x,619)),round(y)])
     return plan
 
-def event(a,b,style,body,layer=2):
+def _event(a,b,style,body,layer=2):
     return f'Dialogue: {layer},{stamp(a/1000,True)},{stamp(b/1000,True)},{style},,0,0,0,,{body}\n'
+
+event=_event
 
 def tag(s):return '{'+s+'}'
 
@@ -138,6 +141,7 @@ def opening_parts(n,title):
     return ('？' if n['decoration']=='question' else '✦' if n['decoration']=='sticker' else '')
 
 def graphical(plan,n):
+    event=Layout(plan).event(_event,node=n)
     kind=n['type'];a,b=n['start'],n.get('displayEnd',n['end']);out=[]
     if plan.get('visualLanguage') and (kind in visual.NEW_TYPES or kind=='callout'):
         return visual_motion.graphics(plan,n,event,tag,draw,line_path)
@@ -194,6 +198,9 @@ def graphical(plan,n):
     return ''.join(out)
 
 def layers(tmp,plan):
+    layout=Layout(plan)
+    caption_event=layout.event(event,'caption')
+    title_event=layout.event(event,'title')
     base.write_layers(tmp,dict(plan,captions=[]))
     path=tmp/'layers.ass';nodes=active(plan);out=[]
     if plan.get('visualLanguage'):
@@ -205,7 +212,7 @@ def layers(tmp,plan):
     inlines={}
     if plan.get('textDesign') and not plan.get('visualLanguage'):
         for i,cue in enumerate(plan['captions']):
-            item=text_design.inline_events(plan,i,cue,event,tag)
+            item=text_design.inline_events(plan,i,cue,caption_event,tag)
             if item is not None:inlines[(cue[0],cue[1])]=item
         out.extend(inlines.values())
     for a,b,raw,pop in dialogue(plan):
@@ -217,15 +224,15 @@ def layers(tmp,plan):
             role=next((n.get('role') for n in nodes if n['type']=='pop' and n['start']<=a<n['end']),None)
             if role=='ask':attr+=r'\frz-8\3c&H865F35&\bord1.5\shad2'
             if role=='reply' and a<6500:attr+=r'\bord3\3c&H4659DE&\blur4\t(60,250,\blur0.3\bord1.3)'
-        out.append(event(a,b,'Accent' if pop else 'Caption',tag(attr+(r'\1c&H'+styles.accent(plan,a)+'&' if pop and plan.get('profile') else ''))+base.ass_text(raw)))
+        out.append(caption_event(a,b,'Accent' if pop else 'Caption',tag(attr+(r'\1c&H'+styles.accent(plan,a)+'&' if pop and plan.get('profile') else ''))+base.ass_text(raw)))
     for n in nodes:out.append(graphical(plan,n))
     with path.open('a') as stream:stream.write(''.join(out))
     if plan['showTitle'] and plan.get('visualLanguage'):
         path=tmp/'title.ass'
-        path.write_text(path.read_text().partition('Dialogue:')[0]+visual_motion.titles(plan,event,tag))
+        path.write_text(path.read_text().partition('Dialogue:')[0]+visual_motion.titles(plan,title_event,tag))
     elif plan['showTitle'] and plan.get('textDesign'):
         path=tmp/'title.ass'
-        path.write_text(path.read_text().partition('Dialogue:')[0]+text_design.title_events(plan,event,tag))
+        path.write_text(path.read_text().partition('Dialogue:')[0]+text_design.title_events(plan,title_event,tag))
     elif plan['showTitle'] and plan.get('profile'):
         title_file=tmp/'title.ass'
         fill,stroke=styles.TITLE_INK[plan['profile']]
@@ -235,7 +242,7 @@ def layers(tmp,plan):
         opening=next(n for n in nodes if n['type']=='opening')
         title=base.ass_text(plan['title'])
         with (tmp/'title.ass').open('a') as f:
-            f.write(event(opening['start'],opening['end'],'Title',tag(r'\pos(360,268)\b1\bord3\blur5\3c&HABDDF8&\fad(140,180)')+r'\N'.join(title[i:i+15] for i in range(0,len(title),15)),1))
+            f.write(title_event(opening['start'],opening['end'],'Title',tag(r'\pos(360,268)\b1\bord3\blur5\3c&HABDDF8&\fad(140,180)')+r'\N'.join(title[i:i+15] for i in range(0,len(title),15)),1))
 
 def sound_file(kind,folder,refs):
     ref=refs.get(kind)
@@ -263,11 +270,12 @@ def mask_image(tmp,n,w,h,strength):
     im=Image.new('RGBA',(w,h));im.putalpha(Image.fromarray(alpha));path=tmp/f"focus-{n['first']}.png";im.save(path);return path
 
 def render(folder,plan):
-    from pipeline.color_conversion import prepare
+    from pipeline.media_inputs import prepare
     from . import font_resources
     font_dir=font_resources.prepare(folder,plan)
     src=prepare(folder,plan);w,h,fps,meta=base.media_shape(src)
-    if w>=h:raise ValueError('请先确认横屏素材的竖屏构图')
+    layout=Layout(plan)
+    if w>=h and not layout.wide:raise ValueError('请先选择横屏素材的成片方式')
     tags=[]
     for flag,attr in [('-color_primaries','color_primaries'),('-color_trc','transfer_characteristics'),('-colorspace','matrix_coefficients')]:
         v={'BT.709':'bt709','BT.601 NTSC':'smpte170m','BT.601 PAL':'bt470bg','BT.2020':'bt2020'}.get(getattr(meta,attr,None))
@@ -338,14 +346,15 @@ def render(folder,plan):
                         plan['faceReview'].append(face_protection.protect(asset,private,rw,rh,rfps,-1,0,plan,[],True))
                     asset=private
                 args+=['-i',asset]
-                pip=chain(f'[{index}:v]',f"trim=duration=2.07,setpts=PTS-STARTPTS+{n['start']/1000}/TB,scale={round(w*.62/2)*2}:-2")
+                pip=chain(f'[{index}:v]',f"trim=duration=2.07,setpts=PTS-STARTPTS+{n['start']/1000}/TB,scale={round(w*.62*720/layout.w/2)*2}:-2")
                 v=chain(v+pip,f"overlay=x=(W-w)/2:y=H*.41:eof_action=pass:repeatlast=0:enable='{gate(n)}'")
                 index+=1
             if n['type']=='diagram':
                 main,area=duplicate(v)
                 card_width,card_height=diagram_layout.dimensions(plan)
-                cw=int(card_width*w/720)//2*2;ch=int(card_height*h/1280)//2*2
-                x=round(n['cardX']*w/720-cw/2);y=round(n['cardY']*h/1280-ch/2)
+                px,py,_,_=layout.panel(n,card_width,card_height)
+                cw=int(card_width*w/layout.w)//2*2;ch=int(card_height*h/1280)//2*2
+                x=round(px*w/layout.w);y=round(py*h/1280)
                 glass=chain(area,f'crop={cw}:{ch}:{x}:{y},gblur=sigma=7')
                 v=chain(main+glass,f"overlay={x}:{y}:enable='{gate(n)}'")
         v=chain(v,'ass=layers.ass'+font_filter)
@@ -355,7 +364,7 @@ def render(folder,plan):
                 normal,scaled=duplicate(v)
                 if plan.get('sceneMotion'):
                     from .scene_motion import preview_filter
-                    scaled=chain(scaled,preview_filter(n,w,h))
+                    scaled=chain(scaled,preview_filter(n,w,h,layout.w))
                 elif n['type']=='shake' or plan.get('visualLanguage'):
                     phase=f"(t-{n['start']/1000})*2*PI*{n.get('shakeHz',3.6)}"
                     scaled=chain(scaled,f"scale=trunc(iw*1.035/2)*2:trunc(ih*1.035/2)*2,rotate='{n.get('shakeDegrees',.2865)*math.pi/180}*sin({phase})',crop={w}:{h}:'(iw-ow)/2+2*sin({phase})':'(ih-oh)/2+2*cos({phase})'")

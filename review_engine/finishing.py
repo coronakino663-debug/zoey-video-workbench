@@ -18,7 +18,7 @@ BASE = Path(__file__).resolve().parent
 from pipeline import stage03, stage03_draft, stage03_media
 from pipeline.workflow import fingerprint, TaskDeleted
 from pipeline import processing_progress as processing
-from pipeline import draft_sources, jianying_names, color_conversion
+from pipeline import draft_sources, jianying_names, color_conversion, media_inputs
 from pymediainfo import MediaInfo
 
 LEGACY_GROUPS = set('人机结合 套牢 要么 多丹 空丹 被套 对吧 是不是 下不进去 下不进 指着 磁舱 止营 好吧 上方 下方 突破 震荡 仓位 尾舱 钱高 钱低 挂单 止损 止盈 对不对'.split())
@@ -149,6 +149,7 @@ class Finishing:
                 CREATE TABLE IF NOT EXISTS deliveries(cut TEXT, asset TEXT, path TEXT, created REAL, PRIMARY KEY(cut,asset));
                 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, cut TEXT, asset TEXT, at INTEGER, text TEXT);
                 CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY, data TEXT);
+                CREATE TABLE IF NOT EXISTS source_framing(source_key TEXT PRIMARY KEY, choice TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cut_progress(id TEXT PRIMARY KEY, body TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS source_digests(fingerprint TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
             """)
@@ -197,6 +198,28 @@ class Finishing:
         result['scope']=digest([plan['source'],plan['ranges'],plan['confirmedAt']])
         return result
 
+    def _media_report(self, plan, db):
+        report=media_inputs.inspect_source(plan['source'])
+        choice=db.execute('SELECT choice FROM source_framing WHERE source_key=?',(report['key'],)).fetchone()
+        if choice:report['framing']=choice[0]
+        else:
+            original=next((s.get('media') for s in self.fixture.get('sources',{}).values()
+                           if s.get('fingerprint')==plan['source']),None)
+            if original and original.get('key')==report['key']:report['framing']=original.get('framing')
+        return report
+
+    def media_options(self,payload):
+        with self.lock,self.db() as db:
+            state=json.loads(db.execute('SELECT body FROM review WHERE id=1').fetchone()[0]) or {}
+            plan=frozen_plan(state,payload['clip'],payload['version'],self.fixture)
+            report=self._media_report(plan,db)
+            if 'choices' in payload:
+                selected=media_inputs.select(report,payload['choices'])
+                if report['orientation']=='landscape':
+                    db.execute('INSERT OR REPLACE INTO source_framing VALUES(?,?)',(report['key'],selected['framing']))
+                report=selected
+        return dict(sources=[report])
+
     def enqueue(self, payload):
         self.check_task()
         cid, ver = payload['clip'], payload['version']
@@ -206,9 +229,13 @@ class Finishing:
         with self.lock, self.db() as db:
             state = json.loads(db.execute('SELECT body FROM review WHERE id=1').fetchone()[0]) or {}
             plan = frozen_plan(state,cid,ver,self.fixture)
+            report=self._media_report(plan,db)
+            if report['orientation']=='landscape' and report.get('framing') not in media_inputs.CHOICES:
+                raise media_inputs.FramingRequired([report])
+            plan.update(mediaPolicy=media_inputs.REVISION,framing=report.get('framing') or ('portrait-fit' if report['orientation']=='square' else 'source'))
             if title and len(plan['title'])>30:
                 raise ValueError('入画标题最多两行，共 30 字。可关闭入画或回 02 调整标题。')
-            options = dict(mode=mode,showTitle=title)
+            options = dict(mode=mode,showTitle=title,framing=plan['framing'])
             if mode in ('ai','ai-muted'):
                 plan['agentIdentity']=rea_agent.identity()
                 options['engine']=rea_agent.ENGINE
@@ -238,6 +265,8 @@ class Finishing:
                 previous=json.loads(parent['plan'])
                 if previous['confirmedAt']!=plan['confirmedAt'] or previous['ranges']!=plan['ranges'] or previous['source']!=plan['source']:
                     raise ValueError('确认稿已变化，请先生成新版')
+                if previous.get('framing','source')!=plan['framing']:
+                    raise ValueError('成片方式已变化，请先生成新剪辑版本，再调整效果')
                 if previous.get('profile'):
                     plan.update(profile=previous['profile'],profileRevision=previous['profileRevision'],reactionAsset=previous.get('reactionAsset',''))
                     options['profile']=plan['profile']
@@ -261,6 +290,8 @@ class Finishing:
                 plan['subject']=dict(mode='auto-presenter',scope=scope,revision=protection.AUTO_VERSION)
             else:
                 # Legacy clients may still submit explicit anchors; never reuse them implicitly.
+                if report.get('targetFps') or plan['framing']=='portrait-fit':
+                    raise ValueError('素材画幅或帧率需要适配，请刷新页面并使用自动主讲跟踪')
                 if not isinstance(selection,dict) or selection.get('scope')!=scope:
                     raise ValueError('人物保护设置已过期，请刷新页面后重试')
                 _,_,fps,_=stage03_media.media_shape(plan['source']['path'],allow_hdr=True)
@@ -335,14 +366,15 @@ class Finishing:
             modern=plan['template'].startswith('zoey-seven-')
             folder=self.folder/key
             folder.mkdir(exist_ok=True)
-            color_conversion.prepare(folder,plan,lambda message:self._progress(key,message))
+            media_inputs.prepare(folder,plan,lambda message:self._progress(key,message))
             if modern:
                 plan.setdefault('nodes',[])
                 if opts.get('engine')==rea_agent.ENGINE:
                     suggestion_id=digest([plan['agentIdentity'],plan.get('source',{}).get('edge_sha256',''),plan['ranges'],
                                           plan['captions'],plan['speech'],plan['reviewNote'],
                                           plan.get('transcriptReview',{}),plan.get('profile',''),plan.get('profileRevision','')]
-                                         +([plan['colorConversion']['revision']] if plan.get('colorConversion') else []))
+                                         +([plan['colorConversion']['revision']] if plan.get('colorConversion') else [])
+                                         +([plan['mediaPolicy'],plan['framing']] if plan.get('mediaPolicy') else []))
                     with self.db() as db:
                         hit=db.execute('SELECT data FROM suggestions WHERE id=?',(suggestion_id,)).fetchone()
                     if hit:
@@ -491,6 +523,9 @@ class Finishing:
                 entry['draftWarnings']=native_visual.warnings(p)
                 entry['audit']=p.get('audit')
                 entry['colorAdaptation']=p.get('colorConversion',{}).get('label')
+                entry['mediaAdaptation']=' · '.join(filter(None,[
+                    {'landscape':'保持横屏','portrait-fit':'竖屏 · 完整画面留边'}.get(p.get('framing')),
+                    f"固定 {p['mediaPreparation']['settings']['fps']} 帧/秒" if p.get('mediaPreparation',{}).get('settings',{}).get('fps') else None]))
                 if r['handoff_number'] is not None:
                     entry['handoffNumber']=r['handoff_number']
                     handoffs.append(entry)
@@ -589,9 +624,9 @@ class Finishing:
                     else:
                         # The draft already chose its rendition. Resolve its shared
                         # cache after migration, without changing the frozen plan.
-                        if plan.get('colorConversion'):
-                            color_conversion.prepare(self.folder/key,plan)
-                        inputs=[Path(color_conversion.working_source(plan)),*sorted((self.folder/key).glob('*.wav'))]
+                        if plan.get('colorConversion') or plan.get('mediaPolicy'):
+                            media_inputs.prepare(self.folder/key,plan)
+                        inputs=[Path(media_inputs.working_source(plan)),*sorted((self.folder/key).glob('*.wav'))]
                     if not plan.get('subject') and plan.get('reactionAsset') and any(n['enabled'] and n['type']=='reaction' for n in plan.get('nodes',[])):
                         inputs.append(self.folder/'reaction-media'/(plan['reactionAsset']+'.mp4'))
                     inputs.extend(sorted((self.folder/key/'fonts').glob('*.ttf')))
@@ -602,9 +637,9 @@ class Finishing:
                     meta_file = staged/'draft_meta_info.json'
                     meta = json.loads(meta_file.read_text())
                     saved_plan=json.loads(r['plan'])
-                    if not plan.get('subject') and saved_plan.get('colorConversion'):
+                    if not plan.get('subject') and (saved_plan.get('colorConversion') or saved_plan.get('mediaPreparation')):
                         document=font_resources.relocate_resources(document,{
-                            color_conversion.working_source(saved_plan):color_conversion.working_source(plan)})
+                            media_inputs.working_source(saved_plan):media_inputs.working_source(plan)})
                     # A migrated workbench copy can still reference its former cut directory.
                     recorded = Path(meta.get('draft_fold_path', '')).parent
                     folder = self.folder/key

@@ -13,7 +13,8 @@ import pyJianYingDraft as d
 from pyJianYingDraft import assets
 from pipeline.stage03_media import run, write_ding, media_shape, caption_x
 from pipeline.workflow import fingerprint
-from pipeline.color_conversion import prepare
+from pipeline.media_inputs import prepare
+from pipeline.canvas_layout import Layout
 
 LOCK=threading.Lock()
 
@@ -38,6 +39,7 @@ def build(folder,plan):
         raise ValueError('原片已变化，请重新导入')
     picture=prepare(folder,plan)
     w,h,fps,_=media_shape(picture)
+    layout=Layout(plan)
     # This library writes integer FPS only. Do not silently retime NTSC material.
     if not math.isclose(fps,round(fps),abs_tol=.001):
         raise ValueError('此帧率的剪映草稿尚待验证，网页 MP4 可继续使用')
@@ -59,6 +61,9 @@ def build(folder,plan):
                 yield x,y,.8 if shrink and fx['start']<=x<fx['end'] else 1
     def position(x,y,s):
         return d.ClipSettings(transform_x=(x/90-1)*s,transform_y=(1-y/160)*s,scale_x=s,scale_y=s)
+    def text_position(x,y,s,role):
+        x,y=layout.normalized(x*4,y*4,role)
+        return position(x/4,y/4,s)
     for n,r in enumerate(plan['ranges']):
         a,b,t=r['sourceStart'],r['sourceEnd'],r['targetStart']
         for x,y,scale in split(t,t+b-a):
@@ -75,10 +80,10 @@ def build(folder,plan):
         for x,y,scale in split(a,b):
             style=d.TextStyle(size=11 if pop else 10,align=1,bold=bool(pop),alpha=.90,
                               color=(1,245/255,137/255) if pop else (1,1,1))
-            seg=d.TextSegment(text,tr(x,y),style=style,clip_settings=position(caption_x(text,pop)/4,188.8,scale),shadow=d.TextShadow())
+            seg=d.TextSegment(text,tr(x,y),style=style,clip_settings=text_position(caption_x(text,pop)/4,188.8,scale,'caption'),shadow=d.TextShadow())
             if pop:
-                seg.add_keyframe(d.KeyframeProperty.position_y,0,1-195.5/160)
-                seg.add_keyframe(d.KeyframeProperty.position_y,min(220,y-x-1)*1000,1-188.8/160)
+                seg.add_keyframe(d.KeyframeProperty.position_y,0,1-layout.point(360,782,'caption')[1]/640)
+                seg.add_keyframe(d.KeyframeProperty.position_y,min(220,y-x-1)*1000,1-layout.point(360,755.2,'caption')[1]/640)
             script.add_segment(seg,subs)
     if fx and fx['type']=='pop':
         ding=folder/'ding.wav'
@@ -88,12 +93,12 @@ def build(folder,plan):
     for track,text,x,y in [(vert,plan['risk'][0],22.2,157.25),(bottom,plan['risk'][1],90,252)]:
         for a,b,s in split(0,plan['duration']):
             script.add_segment(d.TextSegment(text,tr(a,b),style=d.TextStyle(size=7,align=1,vertical=track==vert,color=(0,0,0)),
-                               clip_settings=position(x,y,s),background=d.TextBackground(color='#FFFFFF',alpha=.5)),track)
+                               clip_settings=text_position(x,y,s,'left-risk' if track==vert else 'bottom-risk'),background=d.TextBackground(color='#FFFFFF',alpha=.5)),track)
     if plan['showTitle']:
         title=script.append_track(d.TrackSpec(d.TrackType.text,'已选标题'))
         text=plan['title']
         script.add_segment(d.TextSegment('\n'.join(text[i:i+15] for i in range(0,len(text),15)),tr(0,plan['duration']),
-                           style=d.TextStyle(size=10,bold=True,align=1),clip_settings=position(90,67,1)),title)
+                           style=d.TextStyle(size=10,bold=True,align=1),clip_settings=text_position(90,67,1,'title')),title)
     target=folder/'draft'
     target.mkdir(exist_ok=True)
     data=target/'draft_info.json'

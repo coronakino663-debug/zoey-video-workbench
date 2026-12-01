@@ -152,7 +152,8 @@ def build_plan(root, prep, cid, draft):
     return dict(template=TEMPLATE, projectName=draft['projectName'], title=draft['title'],
                 source={k:source[k] for k in ('id','path','size','mtime_ns','edge_sha256','name')},
                 duration=target, ranges=timeline, captions=captions, speech=speech, risk=RISKS, reviewNote=pick.get('check',''),
-                units='milliseconds', confirmedAt=draft['confirmedAt'])
+                units='milliseconds', confirmedAt=draft['confirmedAt'],
+                **(dict(mediaPolicy='editing-input-v1',framing=source['media']['framing']) if source.get('media') else {}))
 
 
 def suggest(plan):

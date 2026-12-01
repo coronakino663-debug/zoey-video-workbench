@@ -14,7 +14,7 @@ from . import visual_language as visual
 from . import source_words
 from . import edit_guidance
 from pipeline import stage03_media
-from pipeline.color_conversion import working_source
+from pipeline.media_inputs import working_source
 
 ROOT = Path(__file__).resolve().parent
 INSTALL = Path.home()/'.local/share/rea-video'

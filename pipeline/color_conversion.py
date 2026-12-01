@@ -78,6 +78,19 @@ def working_source(plan):
     return plan.get('colorConversion', {}).get('source', plan['source'])['path']
 
 
+def audio_args(data):
+    # QuickTime accepts these tracks directly. Other decoded formats (e.g. Opus
+    # in MKV) use lossless PCM at the original sample rate/channel count.
+    codec=data['audio'].get('codec_name','')
+    copy=codec in {'aac','alac','mp3','ac3','eac3'} or codec.startswith('pcm_')
+    return ['-c:a','copy' if copy else 'pcm_f32le']
+
+
+def source_matches(source):
+    from pipeline.workflow import fingerprint
+    return all(source.get(k)==v for k,v in fingerprint(source['path']).items())
+
+
 def _dimensions(video):
     w, h = int(video['width']), int(video['height'])
     rotation = next((s['rotation'] for s in video.get('side_data_list', []) if 'rotation' in s), 0)
@@ -109,7 +122,7 @@ def prepare(folder, plan, progress=None):
     from pipeline.workflow import fingerprint
     from pipeline.stage03_media import run
     source = plan['source']
-    if fingerprint(source['path']) != source:
+    if not source_matches(source):
         raise ValueError('原片指纹已变化')
     info = MediaInfo.parse(source['path'])
     if not info.video_tracks or not info.audio_tracks:
@@ -144,13 +157,13 @@ def prepare(folder, plan, progress=None):
                 output = Path(temp)/target.name
                 run(['-copyts', '-start_at_zero', '-i', source['path'], '-map', '0:v:0', '-map', '0:a:0',
                      '-vf', video_filter(spec), '-c:v', 'libx264', '-preset', 'fast', '-crf', '16',
-                     '-fps_mode', 'passthrough', '-pix_fmt', 'yuv420p', '-c:a', 'copy',
+                     '-fps_mode', 'passthrough', '-pix_fmt', 'yuv420p', *audio_args(original),
                      '-map_metadata', '-1', '-map_chapters', '-1', '-metadata:s:v:0', 'rotate=0',
                      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
                      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',
                      '-avoid_negative_ts', 'disabled', '-movflags', '+faststart', output], Path(temp))
                 validate(original, probe(output))
-                if fingerprint(source['path']) != source:
+                if not source_matches(source):
                     raise ValueError('适配期间原片发生变化，未使用此次转换结果')
                 output.replace(target)
                 record = dict(revision=REVISION, input=spec, label=spec['label'], cacheKey=key,
@@ -158,7 +171,7 @@ def prepare(folder, plan, progress=None):
                 pending = Path(temp)/manifest.name
                 pending.write_text(json.dumps(record, ensure_ascii=False, indent=2))
                 pending.replace(manifest)
-        if fingerprint(source['path']) != source:
+        if not source_matches(source):
             raise ValueError('适配期间原片发生变化')
         plan['colorConversion'] = record
     return str(target)

@@ -8,6 +8,7 @@ from . import reference_styles as styles
 from .editor_ai import llm
 from pipeline.workflow import TaskDeleted
 from pipeline.draft_sources import SourceRequired
+from pipeline.media_inputs import FramingRequired
 
 
 def out(h,status,data,ctype):
@@ -130,6 +131,7 @@ def _handle(h):
         if route=='/state':
             result=manager.save(pid,value)
             return h.send_json(result or {'error':'另一窗口已保存，请处理版本冲突'},200 if result else 409)
+        if route=='/media-options':return h.send_json(finish.media_options(value))
         if route=='/cut':return h.send_json(finish.enqueue(value))
         if route=='/draft-source':return h.send_json(finish.draft_source(value['id']))
         if route=='/draft':return h.send_json(finish.draft(value['id'], value.get('path')))
@@ -146,6 +148,8 @@ def _handle(h):
         raise
     except SourceRequired as e:
         return h.send_json({'error': str(e), 'code': 'source_required'}, 409)
+    except FramingRequired as e:
+        return h.send_json({'error':str(e),'code':'framing_required','sources':e.sources},409)
     except (ValueError,KeyError,TypeError,FileNotFoundError) as e:
         if str(e)=='识别准备记录不存在' and h.command=='GET':
             return out(h,404,'<!doctype html><meta charset="utf-8"><p>任务已清理或不存在。</p><a href="/#list">返回任务列表</a>'.encode(),'text/html; charset=utf-8')

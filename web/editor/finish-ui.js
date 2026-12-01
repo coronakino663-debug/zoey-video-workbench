@@ -81,6 +81,7 @@ function openFinish(step,kind){
 }
 $('finishVideo').addEventListener('loadedmetadata',()=>{
  const v=$('finishVideo'),resume=finishResume;finishResume=null;
+ if(v.videoWidth&&v.videoHeight)v.style.aspectRatio=v.videoWidth+' / '+v.videoHeight;
  if(resume&&Number.isFinite(v.duration)){
   v.currentTime=Math.min(Math.max(0,v.duration-.1),resume.at);
   if(resume.play)v.play().catch(()=>{});
@@ -115,7 +116,7 @@ function drawFinish(){
  const noteList=feedback.length?'<div class="note-list">'+feedback.map(n=>'<p><button data-f="seek" data-ms="'+n.at+'" class="small">'+time(n.at)+'</button> '+h(n.text)+'</p>').join('')+'</div>':'';
  if(!four){
   const timeline=ready?r.captions.map(([a,b,t],i)=>'<button class="cue '+(r?.nodes?.some(n=>n.enabled&&n.first<=i&&i<=n.last)||fx?.cue===i?'cue-fx':'')+'" data-f="seek" data-ms="'+a+'"><span>'+time(a)+'</span>'+h(t)+'</button>').join(''):'';
-  $('fUnder').innerHTML=(ready&&r.colorAdaptation?'<div class="sub"><b>'+h(r.colorAdaptation)+'</b><p>已自动适配，原片保留。请核对肤色、屏幕文字与亮部细节。</p></div>':'')+(ready?auditPanel(r):'')+(ready?compareTemplates(r):'')+(ready&&r.template?.startsWith('zoey-seven-')?nodePanel(r):'')+(ready?'<div class="sub"><div class="spread"><h3>字幕与效果时间线</h3><small>'+duration(r.duration)+' · '+r.ranges.length+' 段原片</small></div><div class="cue-list">'+timeline+'</div></div>':'')+
+  $('fUnder').innerHTML=(ready&&r.mediaAdaptation?'<div class="sub"><b>'+h(r.mediaAdaptation)+'</b></div>':'')+(ready&&r.colorAdaptation?'<div class="sub"><b>'+h(r.colorAdaptation)+'</b><p>已自动适配，原片保留。请核对肤色、屏幕文字与亮部细节。</p></div>':'')+(ready?auditPanel(r):'')+(ready?compareTemplates(r):'')+(ready&&r.template?.startsWith('zoey-seven-')?nodePanel(r):'')+(ready?'<div class="sub"><div class="spread"><h3>字幕与效果时间线</h3><small>'+duration(r.duration)+' · '+r.ranges.length+' 段原片</small></div><div class="cue-list">'+timeline+'</div></div>':'')+
     (ready?'<div class="sub"><div class="spread"><h3>本版审片反馈</h3><button data-f="note" class="small">记录当前时间点</button></div>'+noteList+'</div>':'');
   $('fRight').innerHTML='<div class="head"><h2>剪辑设置</h2></div>'+subjectTools(r,v)+'<div class="sub stack">'+
    '<label class="field">处理方式<select id="finishMode">'+['ai','ai-muted','base'].map(m=>'<option value="'+m+'" '+(finishOptions.mode===m?'selected':'')+'>'+modeName(m)+'</option>').join('')+'</select></label>'+(finishOptions.mode==='base'?'':profilePicker())+'<label class="field">旁人遮挡<select id="finishGuestStyle"><option value="auto" '+(finishOptions.guestStyle!=='mosaic'?'selected':'')+'>帅哥贴纸 ＋ 底层打码</option><option value="mosaic" '+(finishOptions.guestStyle==='mosaic'?'selected':'')+'>仅马赛克</option></select><small>连续高置信度检测后才加贴纸。未满足条件时保留底层打码，仍需审片。</small></label>'+'<label class="wraprow"><input id="finishTitle" type="checkbox" '+(finishOptions.showTitle?'checked':'')+'> 将已选发布标题入画</label>'+'<label class="field">已选标题字效<select id="finishTitleStyle"><option value="gold" '+(finishOptions.titleStyle==='gold'?'selected':'')+'>浅金光晕 · 收光显字</option><option value="gold-native" '+(finishOptions.titleStyle==='gold-native'?'selected':'')+'>剪映原生金色花字 · 候选</option><option value="question-answer" '+(finishOptions.titleStyle==='question-answer'?'selected':'')+'>蓝白提问／粉色回答</option></select><small>仅在勾选标题入画时应用，标题文字取自 02。原生金色候选的网页预览为近似，最终外观以剪映回传为准。</small></label>'+(v?'<small>使用 02 确认稿 V'+v.id+' · '+h(v.d.title)+'</small>':'')+
@@ -159,6 +160,10 @@ async function runFinish(action,b){
    if(conflict||unavailable)throw Error('请先解决本机审稿保存状态');
    for(let i=0;(dirty||flushing)&&i<40;i++)await new Promise(res=>setTimeout(res,100));
    if(dirty||flushing)throw Error('02 尚未保存完成，请稍后重试');
+   const inspected=await apiFinish('/media-options',{clip:cid,version:v});
+   const saved=Object.fromEntries(inspected.sources.filter(x=>x.framing).map(x=>[x.key,x.framing]));
+   const choices=await chooseMediaFraming(inspected.sources,saved);if(!choices)return;
+   if(inspected.sources.some(x=>x.orientation==='landscape'&&!x.framing))await apiFinish('/media-options',{clip:cid,version:v,choices});
    const p=draftProfile(),profile=finishOptions.mode==='base'?'':p.profile;
    const cut=await apiFinish('/cut',{clip:cid,version:v,...finishOptions,profile,subject:{mode:'auto-presenter'},reactionAsset:p.reactionAsset});finishPrefs().selections[cid]=cut.id;changed();msg(cut.reused?'已复用同一剪辑版本':'已提交本条高光，自动跟踪主讲位置并继续剪辑');
   }else if((action==='relink'||action==='relinkPath')&&r){

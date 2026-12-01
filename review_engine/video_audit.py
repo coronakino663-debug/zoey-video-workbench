@@ -7,7 +7,8 @@ import numpy as np
 from PIL import Image,ImageDraw
 from pymediainfo import MediaInfo
 import imageio_ffmpeg
-from pipeline.color_conversion import working_source
+from pipeline.media_inputs import working_source
+from pipeline.canvas_layout import Layout
 from . import source_words,zoey_timeline
 
 
@@ -106,7 +107,10 @@ def inspect(folder,plan):
                 separated=abs(l['x']-r['x'])>=(l['width']+r['width'])/2+12 or abs(l['y']-r['y'])>=(l['size']+r['size'])/2+6
                 check('并列文字留有间距',separated,'横向或纵向避让，未把长词挤在同一行')
     check('对白保持单行',all('\n' not in text for _,_,text in plan['captions']),'按语义分时显示')
-    check('对白位于风险提示上方',plan['subtitleY']*4+32<988,f"对白中心 {plan['subtitleY']*4:.0f} / 风险条中心 1008")
+    layout=Layout(plan)
+    caption_y=layout.point(360,plan['subtitleY']*4,'caption')[1]
+    risk_y=layout.point(360,1008,'bottom-risk')[1]
+    check('对白位于风险提示上方',caption_y+32<risk_y-20,f'对白中心 {caption_y:.0f} / 风险条中心 {risk_y:.0f}')
     samples=subprocess.run([ffmpeg,'-v','error','-i',str(path),'-vn','-ac','1','-ar','16000','-f','f32le','-'],capture_output=True,check=True,timeout=60).stdout
     pcm=np.frombuffer(samples,dtype='<f4');peak=float(np.max(np.abs(pcm))) if len(pcm) else 0
     check('成片含可听原声',len(pcm)>0 and peak>.0001,f'音频采样 {len(pcm)}，峰值 {peak:.3f}')

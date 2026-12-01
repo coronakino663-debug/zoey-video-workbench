@@ -10,7 +10,8 @@ import imageio_ffmpeg
 from pymediainfo import MediaInfo
 
 from pipeline.render import stamp
-from pipeline import color_conversion
+from pipeline import color_conversion, media_inputs
+from pipeline.canvas_layout import Layout
 
 FONT='Heiti SC'
 FONT_MARK='Songti SC'
@@ -60,6 +61,7 @@ def caption_x(text,pop):
 
 
 def write_layers(folder,plan):
+    layout=Layout(plan)
     fonts=plan.get('fonts',{}).get('roles',{})
     head="""[Script Info]
 ScriptType: v4.00+
@@ -72,6 +74,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 """
     def style(name,font,size,color,shadow):
         return f'Style: {name},{font},{size},{color},{color},&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,0,{shadow},5,0,0,0,1\n'
+    head=head.replace('PlayResX: 720',f'PlayResX: {layout.w}')
     head+=style('Caption',fonts.get('caption',{}).get('family',FONT),40,'&H19FFFFFF',2)+style('Accent',fonts.get('accent',{}).get('family',FONT_MARK),44,'&H1989F5FF',2)
     head+=style('Risk','Arial Unicode MS',28,'&H00000000',0)+style('Title',FONT,39,'&H00FFFFFF',2)
     head+='[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
@@ -83,25 +86,26 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
         pop=mark and mark['type']=='pop' and i==mark['cue']
         tags=r'{\move(360,782,360,755,0,220)\b1\fscx92\fscy92\t(0,160,\fscx104\fscy104)\t(160,260,\fscx100\fscy100)}' if pop else r'{\pos(360,755)}'
         tags=tags.replace('360,',str(caption_x(t,pop))+',')
-        lines.append(line(a,b,'Accent' if pop else 'Caption',tags+ass_text(t)))
+        lines.append(line(a,b,'Accent' if pop else 'Caption',layout.body(tags+ass_text(t),'caption')))
     duration=plan['duration']
     for text,x,y,w,h in [(plan['risk'][0],89,629,35,414),(plan['risk'][1],360,1008,372,40)]:
+        riskline=layout.event(line,'left-risk' if x==89 else 'bottom-risk')
         startx,starty=x-w//2,y-h//2
-        lines.append(line(0,duration,'Risk',r'{\an7\pos('+f'{startx},{starty}'+r')\p1\c&HFFFFFF&\alpha&H80&}'+f'm 0 0 l {w} 0 {w} {h} 0 {h}'))
+        lines.append(riskline(0,duration,'Risk',r'{\an7\pos('+f'{startx},{starty}'+r')\p1\c&HFFFFFF&\alpha&H80&}'+f'm 0 0 l {w} 0 {w} {h} 0 {h}'))
         # Vertically position individual Chinese characters; body captions stay single-line.
         if x==89:
             for j,ch in enumerate(text):
                 yy=round(y+(j-(len(text)-1)/2)*28)
-                lines.append(line(0,duration,'Risk',r'{\pos('+f'{x},{yy}' + ')}'+ch))
+                lines.append(riskline(0,duration,'Risk',r'{\pos('+f'{x},{yy}' + ')}'+ch))
         else:
-            lines.append(line(0,duration,'Risk',r'{\pos(360,1008)}'+text))
+            lines.append(riskline(0,duration,'Risk',r'{\pos(360,1008)}'+text))
     (folder/'layers.ass').write_text(head+''.join(lines))
     if plan['showTitle']:
         title=ass_text(plan['title'])
         pieces=[title[i:i+15] for i in range(0,len(title),15)]
         if len(pieces)>2:
             raise ValueError('入画标题超过两行，请缩短标题或关闭标题入画')
-        (folder/'title.ass').write_text(head+line(0,duration,'Title',r'{\pos(360,268)\b1}'+r'\N'.join(pieces)))
+        (folder/'title.ass').write_text(head+layout.event(line,'title')(0,duration,'Title',r'{\pos(360,268)\b1}'+r'\N'.join(pieces)))
 
 
 def write_ding(path):
@@ -113,11 +117,10 @@ def write_ding(path):
 
 
 def render_preview(folder,plan):
-    src=color_conversion.prepare(folder,plan)
+    src=media_inputs.prepare(folder,plan)
     w,h,fps,meta=media_shape(src)
-    # Keep source framing for the established portrait template.
-    # The approved layout is portrait; scaling it onto landscape would distort the overlays.
-    if w>=h:
+    # Frozen legacy cuts keep their portrait policy; new cuts carry an explicit canvas layout.
+    if w>=h and not Layout(plan).wide:
         raise ValueError('当前 Zoey 排版适用竖屏。横屏原片需要先确定竖屏构图。')
     tags=[]
     for flag,attr in [('-color_primaries','color_primaries'),('-color_trc','transfer_characteristics'),('-colorspace','matrix_coefficients')]:

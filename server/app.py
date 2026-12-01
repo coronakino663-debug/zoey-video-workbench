@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, OSError):
                 self.send_error(404)
             return
-        elif route in ('/app.js','/style.css'):path=ROOT/'web'/route[1:]
+        elif route in ('/app.js','/media-choice.js','/style.css'):path=ROOT/'web'/route[1:]
         elif route.startswith('/outputs/'):
             base=(ROOT/'outputs').resolve();path=(base/route[len('/outputs/'):]).resolve()
             if not path.is_relative_to(base):self.send_error(403);return
@@ -207,6 +207,9 @@ return pathsText'''
                     self.send_json({'paths':[], 'cancelled':'-128' in chosen.stderr, 'message':'已取消选择或文件选择器不可用，可直接填写本地路径。'});return
                 paths = [chosen.stdout.removesuffix('\n')] if payload.get('single') is True else chosen.stdout.strip().splitlines()
                 self.send_json({'paths':paths});return
+            if self.path == '/api/inspect-sources':
+                from pipeline.media_inputs import inspect_paths
+                self.send_json({'sources':inspect_paths(payload.get('paths'))});return
             if self.path == '/api/preparations':
                 prep = self.server.workflow.create_preparation(payload)
                 self.server.worker.wake.set()
@@ -258,7 +261,10 @@ return pathsText'''
             threading.Thread(target=work,daemon=True).start()
             self.send_json({'message':'技术测试已启动。刷新任务状态后查看输出；此按钮不代表正式审核通过。'},202)
         except (ValueError,KeyError,TypeError,FileNotFoundError,PermissionError) as exc:
-            self.send_json({'error':str(exc)},400)
+            from pipeline.media_inputs import FramingRequired
+            if isinstance(exc,FramingRequired):
+                self.send_json({'error':str(exc),'code':'framing_required','sources':exc.sources},409)
+            else:self.send_json({'error':str(exc)},400)
         except Exception:
             traceback.print_exc()
             self.send_json({'error':'本机处理失败，请查看服务日志；未标记成功'},500)
@@ -267,7 +273,8 @@ return pathsText'''
 if __name__=='__main__':
     # Bind before starting a worker: a second server must not recover another worker's jobs.
     server = ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
-    server.workflow = Workflow(ROOT)
+    from pipeline.media_inputs import inspect_source
+    server.workflow = Workflow(ROOT,inspect_source=inspect_source)
     from review_engine.tasks import TaskEditor
     server.model_lock = threading.RLock()
     server.review = TaskEditor(server.workflow,server.model_lock)

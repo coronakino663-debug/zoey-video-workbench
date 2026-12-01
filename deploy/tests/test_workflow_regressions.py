@@ -16,3 +16,8 @@ class WorkflowRegressionTest(unittest.TestCase):
     def test_stage04_browser_controls(self):
         test = Path(__file__).resolve().parents[2]/'tests/test_finish_relink.js'
         subprocess.run(['node', str(test)], check=True)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node is optional on a media workstation')
+    def test_landscape_choice_dialog(self):
+        test = Path(__file__).resolve().parents[2]/'tests/test_media_choice.js'
+        subprocess.run(['node', str(test)], check=True)

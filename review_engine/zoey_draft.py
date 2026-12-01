@@ -21,7 +21,8 @@ from zipfile import ZipFile, ZIP_DEFLATED
 import pyJianYingDraft as d
 from pyJianYingDraft import assets
 from pipeline.workflow import fingerprint
-from pipeline.color_conversion import prepare
+from pipeline.media_inputs import prepare
+from pipeline.canvas_layout import Layout
 from pipeline.stage03_media import run,media_shape,caption_x,splice_fade_filter
 from .zoey_timeline import dialogue
 from .zoey_media import active,opening_parts,sound_file
@@ -31,6 +32,8 @@ def build(folder,plan):
     if fingerprint(source['path'])!=source:raise ValueError('原片已变化')
     picture=prepare(folder,plan)
     w,h,fps,_=media_shape(picture)
+    canvas=Layout(plan)
+    text_context=None
     if not math.isclose(fps,round(fps),abs_tol=.001):raise ValueError('当前草稿需要整数帧率')
     script=d.ScriptFile(w,h,round(fps),False)
     tracks={}
@@ -51,12 +54,12 @@ def build(folder,plan):
         scale=shrink_at(a)
         for off in sorted({0,max(0,b-a-1),*range(100,b-a,100)}):
             if plan.get('sceneMotion'):
-                point=scene_motion.pose(n,a+off,x,y)
+                point=scene_motion.pose(n,a+off,x*canvas.w/720,y,width=canvas.w)
                 current=plan['sceneMotion']==scene_motion.REVISION
                 offset=scene_motion.native_time(segment,off) if current else off*1000
                 angle=-point['angle'] if plan['sceneMotion']=='zoey-scene-motion-20261125-v2' else point['angle']
                 segment.add_keyframe(d.KeyframeProperty.rotation,offset,angle)
-                segment.add_keyframe(d.KeyframeProperty.position_x,offset,point['x']/360)
+                segment.add_keyframe(d.KeyframeProperty.position_x,offset,point['x']/(canvas.w/2))
                 segment.add_keyframe(d.KeyframeProperty.position_y,offset,-point['y']/640)
                 continue
             phase=(a+off-n['start'])/1000*2*math.pi*n.get('shakeHz',1.6)
@@ -117,7 +120,8 @@ def build(folder,plan):
                     offset=a-r['targetStart']+(0 if plan.get('subject') else r['sourceStart'])
                     segment=d.VideoSegment(source_materials[i],tr(a,b),source_timerange=tr(offset,offset+b-a),volume=0,clip_settings=pos(360,640,shrink_at(a)))
                     segment.add_effect(d.VideoSceneEffectType.模糊,[15])
-                    segment.add_mask(d.MaskType.矩形,center_x=(node['cardX']-360)*w/720,center_y=(640-node['cardY'])*h/1280,size=height/1280,rect_width=width/720)
+                    cx,cy=canvas.point(node['cardX'],node['cardY'],node=node)
+                    segment.add_mask(d.MaskType.矩形,center_x=(cx-canvas.w/2)*w/canvas.w,center_y=(640-cy)*h/1280,size=height/1280,rect_width=width/canvas.w)
                     shaking(segment,a,b)
                     script.add_segment(segment,track(f'图解{number+1} · 磨砂区域',d.TrackType.video))
             for layer in native_diagram.assets(folder,plan,node,number,w,h):
@@ -150,8 +154,8 @@ def build(folder,plan):
                     dx=2/360*scale*math.sin(phase);dy=2/640*scale*math.cos(phase)
                 off=(t-a)*1000
                 if shaking_node and plan.get('sceneMotion'):
-                    point=scene_motion.pose(shaking_node,t,x*720,y*1280)
-                    px,py=point['x']/360,-point['y']/640
+                    point=scene_motion.pose(shaking_node,t,x*canvas.w,y*1280,width=canvas.w)
+                    px,py=point['x']/(canvas.w/2),-point['y']/640
                     angle=-point['angle'] if plan['sceneMotion']=='zoey-scene-motion-20261125-v2' else point['angle']
                 else:px,py=(x*2-1)*scale+dx,(1-y*2)*scale+dy
                 seg.add_keyframe(d.KeyframeProperty.position_x,off,px)
@@ -161,6 +165,8 @@ def build(folder,plan):
             script.add_segment(seg,track(f'旁人保护 · 帅哥贴纸 {number+1}',d.TrackType.video))
     def txt(name,text,a,b,x,y,size=10,color=(1,1,1),bold=False,bg=None,vertical=False,pop=False,group=True,alpha=.90,animation=None,rotation=0,shrink_intro=False,font_role='accent',shadow_enabled=True,effect=None):
         if b<=a:return
+        role='caption' if name=='对白字幕' else 'left-risk' if name=='左侧风险提示' else 'bottom-risk' if name=='底部风险提示' else 'title' if name.startswith('已选标题') else 'scene'
+        x,y=canvas.normalized(x,y,role,text_context)
         for l,r in split(a,b,{'shrink','shake'} if group else set()):
             scale=shrink_at(l) if group else 1
             font={'caption':d.FontType.三极榜楷简体,'accent':d.FontType.烟波宋}.get(font_role) if plan.get('fonts') else None
@@ -187,6 +193,7 @@ def build(folder,plan):
     for a,b,text,pop in dialogue(plan):
         txt('对白字幕',text,a,b,caption_x(text,bool(pop)),4*plan['subtitleY'],11 if pop else 10,rgb(styles.accent(plan,a)) if pop else (1,1,1),bool(pop),pop=bool(pop),font_role='accent' if pop else 'caption')
     for i,n in enumerate(nodes):
+        text_context=n
         kind=n['type'];a=n['start'];b=n.get('displayEnd',n['end']);beats=n['beats']
         if kind in ('pop','focus') and not plan.get('visualLanguage'):
             sound=sound_file(kind,folder,plan['sounds'])
@@ -202,7 +209,7 @@ def build(folder,plan):
             if end>a:
                 scale=shrink_at(a)
                 pip=d.VideoSegment(mat_pip,tr(a,end),source_timerange=tr(0,end-a),volume=0,
-                    clip_settings=pos(360,1280*.41+720*.62*9/32,.62*scale))
+                    clip_settings=pos(360,1280*.41+720*.62*9/32,.62*scale*720/canvas.w))
                 script.add_segment(pip,track('反应画中画',d.TrackType.video))
         if plan.get('visualLanguage') and kind in (*visual.NEW_TYPES,'callout'):
             native_visual.node(n,plan,txt)
@@ -238,6 +245,7 @@ def build(folder,plan):
                 x=cx-186+round(372*(j+.5)/len(beats))
                 txt(f'节点{i+1} · 图解{j+1}',word,t,b,x,cy,8,(.16,.19,.18),True,bg='#DDDFDD')
                 if j:txt(f'节点{i+1} · 关系{j}','›',t,b,x-round(186/len(beats)),cy,10,(.38,.47,.4),True)
+    text_context=None
     if plan.get('visualLanguage'):
         for i,cue in enumerate(visual.sound_events(plan)):
             sound=sound_file(cue['kind'],folder,plan['sounds']);included=folder/(cue['kind']+'.wav')
@@ -263,7 +271,7 @@ def build(folder,plan):
             y=232+84*i if len(rows)>1 else 249
             seg=d.TextSegment(line,tr(0,plan['duration']),style=d.TextStyle(size=min(58 if i or kind=='lesson' else 51,595//len(line))/4,
                 color=rgb(fill),bold=True,italic=bool(i and kind in ('question','banter')),align=1),
-                border=d.TextBorder(color=rgb(stroke),width=22),shadow=d.TextShadow(),clip_settings=pos(360,y,1))
+                border=d.TextBorder(color=rgb(stroke),width=22),shadow=d.TextShadow(),clip_settings=pos(*canvas.normalized(360,y,'title'),1))
             if kind!='banter' or i:
                 end=min(plan['duration']-1,330 if kind=='lesson' else 260)
                 if end>0:

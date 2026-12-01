@@ -11,6 +11,7 @@ GROUPS = {
     '02 删词映射与不可覆盖版本': ['test_review', 'test_workflow'],
     '03 确认稿、时间映射与重试': ['test_stage03'],
     '03 HDR 与高位深适配策略': ['test_color_conversion.ColorProfileTest'],
+    '素材识别与横屏成片选择': ['test_media_inputs.MediaPolicyTest'],
     '04 原片指纹和重新关联': ['test_draft_sources'],
     '04 剪映工程标识与人工时间线保护': [
         'test_draft_naming.DraftNamingTest.' + name for name in (

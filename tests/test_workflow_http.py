@@ -111,6 +111,22 @@ class WorkflowHTTPTest(unittest.TestCase):
         self.assertEqual(self.request('/api/preparations',{'paths':[str(self.source)]},origin='https://example.com')[0],403)
         self.assertEqual(self.request('/api/preparations')[1],[])
 
+    def test_landscape_preflight_and_missing_choice_do_not_queue_work(self):
+        from unittest.mock import patch
+        from pipeline.media_inputs import source_key
+        from pipeline.workflow import fingerprint
+        report=dict(key=source_key(fingerprint(self.source)),name=self.source.name,
+                    orientation='landscape',width=1920,height=1080)
+        self.server.workflow.inspect_source=lambda _:report
+        with patch('pipeline.media_inputs.inspect_paths',return_value=[report]):
+            self.assertEqual(self.request('/api/inspect-sources',{'paths':[str(self.source)]})[1]['sources'],[report])
+        status,error=self.request('/api/preparations',{'paths':[str(self.source)]})
+        self.assertEqual(status,409);self.assertEqual(error['code'],'framing_required')
+        self.assertEqual(self.request('/api/preparations')[1],[])
+        status,prep=self.request('/api/preparations',dict(paths=[str(self.source)],mediaChoices={report['key']:'landscape'}))
+        self.assertEqual(status,202)
+        self.assertEqual(prep['sources'][0]['media']['framing'],'landscape')
+
 
 if __name__ == '__main__':
     unittest.main()

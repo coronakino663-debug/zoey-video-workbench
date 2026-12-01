@@ -50,7 +50,7 @@ def make_fixture(workflow, prep):
                   duration=round(float(meta.duration or words[-1]['end']*1000)),
                   width=meta.width, height=meta.height, fps=float(meta.frame_rate or 25),
                   color=meta.color_primaries or '待核对', depth=meta.bit_depth or '待核对',
-                  codec=meta.format, bytes=source['size'], wave=[], screeningNote=source.get('screening_note') if source.get('screening_incomplete') else None)
+                  codec=meta.format, bytes=source['size'], wave=[], media=source.get('media'), screeningNote=source.get('screening_note') if source.get('screening_incomplete') else None)
         result['sources'][source['id']]=info
         offset=index*1000000
         result['words'].extend([[offset+w['ordinal'],round(w['start']*1000),round(w['end']*1000),w['text'],source['id']] for w in words])
@@ -148,7 +148,7 @@ class TaskEditor:
 
     def _template(self):
         ui=self.workflow.root/'web/editor'
-        scripts=(ui/'app.js').read_text().replace('__FINISH_UI__','\n'.join((ui/n).read_text() for n in ('finish-ui.js','node-editor.js','reference-ui.js','subject-ui.js')))
+        scripts=(ui.parent/'media-choice.js').read_text()+'\n'+(ui/'app.js').read_text().replace('__FINISH_UI__','\n'.join((ui/n).read_text() for n in ('finish-ui.js','node-editor.js','reference-ui.js','subject-ui.js')))
         embedded={'__REFERENCE_PROFILES__':json.loads((BASE/'reference-profiles.json').read_text()),
                   '__WORD_GROUPS__':{k:sorted(v) for k,v in UNIT_REVISIONS.items()},
                   '__REF_EVENTS__':json.loads((BASE/'reference-events.json').read_text()),

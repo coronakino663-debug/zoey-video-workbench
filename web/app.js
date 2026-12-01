@@ -290,7 +290,9 @@ $('#import-sources').onclick = async () => {
   document.querySelectorAll('#sample-sources input:checked').forEach(n => paths.push(n.value));
   const button = $('#import-sources'); button.disabled = true;
   try {
-    const prep = await api('/api/preparations', {paths: [...new Set(paths)], kind: $('#source-kind').value});
+    const selectedPaths=[...new Set(paths)],checked=await api('/api/inspect-sources',{paths:selectedPaths});
+    const mediaChoices=await chooseMediaFraming(checked.sources);if(!mediaChoices){$('#import-status').textContent='已取消，尚未创建任务。';return}
+    const prep = await api('/api/preparations', {paths:selectedPaths,mediaChoices, kind: $('#source-kind').value});
     state.selected = prep.id; sessionStorage.setItem('preparation', prep.id); state.signature = '';
     $('#import-status').textContent = '已登记识别准备记录，尚未创建项目。';
     selectedSourcePaths = []; $('#selected-sources').replaceChildren(); document.querySelectorAll('#sample-sources input').forEach(n => n.checked = false);

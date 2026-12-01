@@ -45,8 +45,9 @@ class TaskDeleted(ValueError):
 
 
 class Workflow:
-    def __init__(self, root):
+    def __init__(self, root, inspect_source=None):
         self.root = Path(root)
+        self.inspect_source = inspect_source
         self.lifecycle_lock = threading.RLock()
         self.active_operations = {}
         self.db_path = self.root / 'data' / 'workbench.sqlite3'
@@ -197,10 +198,20 @@ class Workflow:
         sources = [fingerprint(p) for p in paths]
         if len({s['path'] for s in sources}) != len(sources):
             raise ValueError('同批素材不可重复导入')
+        reports=[]
+        if self.inspect_source:
+            from pipeline.media_inputs import select,FramingRequired
+            reports=[self.inspect_source(source) for source in sources]
+            choices=payload.get('mediaChoices',{})
+            if not isinstance(choices,dict):raise ValueError('成片方式格式无效')
+            pending=[r for r in reports if r['orientation']=='landscape' and choices.get(r['key']) not in ('landscape','portrait-fit')]
+            if pending:raise FramingRequired(pending)
+            reports=[select(r,choices) for r in reports]
         pid = 'prep-' + uuid.uuid4().hex
         stamp = now()
-        for source in sources:
+        for index,source in enumerate(sources):
             source.update(id=hashlib.sha256(encode(source).encode()).hexdigest(), stage='queued', error=None)
+            if reports:source['media']=reports[index]
         prep = dict(id=pid, created_at=stamp, updated_at=stamp, state='queued', kind=kind,
                     stage='等待识别资源', completed_sources=0, sources=sources,
                     candidates=[], error=None, recognition_complete=False, **metadata)
