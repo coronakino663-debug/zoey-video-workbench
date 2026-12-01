@@ -18,7 +18,7 @@ const assetHref=(r,asset,download=false)=>apiRoot+'/artifact/'+r.id+'/'+asset+(d
 async function apiFinish(path,payload){
  const res=await taskFetch(path,payload===undefined?{cache:'no-store'}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
  const obj=await res.json().catch(()=>({error:'请通过已启动的本机原型打开此页'}));
- if(!res.ok)throw Error(obj.error||'本机服务未完成请求');
+ if(!res.ok)throw Object.assign(Error(obj.error||'本机服务未完成请求'),{code:obj.code});
  return obj;
 }
 async function readFinish(force=false){
@@ -36,7 +36,41 @@ async function readFinish(force=false){
  }catch(error){finishError=error.message;if(s.step>=3)drawFinish()}
  finally{finishReading=false;clearTimeout(finishPoll);if(s.step>=3)finishPoll=setTimeout(()=>readFinish(),finishDB.cuts.some(r=>['queued','running'].includes(r.status)||r.draft==='running')?1200:6500)}
 }
+// A source check belongs to one selected cut and draft state. Ignore late replies after switching.
+let draftCheck=null;
+function checkDraftSource(r){
+ const key=[r.id,r.draft,r.draftError].join('|');
+ if(draftCheck?.key===key)return draftCheck;
+ const check={key,id:r.id,pending:true};
+ draftCheck=check;
+ apiFinish('/draft-source',{id:r.id}).then(result=>Object.assign(check,result))
+  .catch(error=>{check.error=error.message})
+  .finally(()=>{check.pending=false;if(draftCheck===check&&s.step===4)drawFinish()});
+ return check;
+}
+function draftControls(r){
+ const installed=!!r.draftName;
+ const check=installed||r.draft==='running'?null:checkDraftSource(r);
+ const busy=finishBusy?' disabled':'';
+ let action;
+ if(check?.required){
+  action='<small class="amber">'+h(check.message)+'</small><button class="primary" data-f="relink"'+busy+'>重新关联原片</button>';
+ }else if(check?.error){
+  action='<small class="amber">'+h(check.error)+'</small><button data-f="checkSource">重新检查原片</button>';
+ }else if(check?.pending){
+  action='<button disabled>正在检查原片…</button>';
+ }else if(installed||r.draft==='ready'){
+  action='<button class="primary" data-f="launch"'+busy+'>打开剪映继续精剪 ↗</button><small>请在剪映首页选择对应草稿。</small>';
+ }else{
+  const label=r.draft==='running'?'正在生成独立轨道…':r.draft==='failed'?'重试生成草稿':r.subject?'使用已打码底片生成草稿':'生成独立轨道草稿';
+  action='<button data-f="draft"'+(r.draft==='running'?' disabled':busy)+'>'+label+'</button>';
+ }
+ if(r.draft==='ready')action+=finishLink(r,'draft','下载本机引用草稿 ZIP');
+ if(r.draftError&&!check?.required)action+='<small class="amber">'+h(r.draftError)+'</small>';
+ return action;
+}
 function openFinish(step,kind){
+ draftCheck=null;
  close();stop();voice=null;
  const eligible=confirmedClips();
  if(!eligible.some(c=>c.id===s.focus)&&!stageCuts(step).some(r=>r.clip===s.focus)&&eligible.length)s.focus=eligible[0].id;
@@ -95,7 +129,7 @@ function drawFinish(){
   $('fUnder').innerHTML=ready?'<div class="sub"><h3>选择要审的成片</h3>'+[{id:'preview',name:'03 审片 MP4',duration:r.duration},...returns].map(x=>'<button data-f="asset" data-id="'+x.id+'" class="cut-opt '+(x.id===asset?'picked':'')+'"><span>'+h(x.name)+'<small>'+ (x.id==='preview'?'AI 剪辑版':'剪映回传 · '+new Date(x.created*1000).toLocaleString('zh-CN')+(x.fps?' · '+h(x.width)+'×'+h(x.height)+' / '+h(x.fps)+' fps':''))+'</small></span><span class="mono">'+time(x.duration)+'</span></button>').join('')+'</div><div class="sub"><div class="spread"><h3>本版复核</h3><button class="small" data-f="note">记录当前时间点</button></div>'+noteList+'</div>':'';
   $('fRight').innerHTML='<div class="head"><h2>剪映与交付</h2></div>'+(ready?
    '<div class="sub stack"><h3>在剪映人工精剪</h3>'+(r.draftName?'<small>剪映首页草稿名　'+h(r.draftName)+'</small>':'')+(r.draftMedia?.length?'<small>导入的主视频文件　'+r.draftMedia.map(h).join('<br>')+'</small>':'')+(r.subject?'<small>本版使用已打码的底片，院长聚焦与旁人遮挡写入底片。字幕、标题、音效仍可分轨编辑，花字外观请在剪映复核。</small>':'<small>历史版本尚未应用院长与旁人打码。</small>')+'<small>画面、同期声、正文字幕和两处风险提示分轨。入画标题与提示音按本版方案生成。</small>'+(r.template?.startsWith('zoey-seven-')?'<small>'+nativeDetails+'</small>':'')+(r.draftWarnings?.length?'<div class="stack"><b>本版草稿需核对</b>'+r.draftWarnings.map(x=>'<small class="amber">'+h(x)+'</small>').join('')+'</div>':'')+''+
-   (r.draft==='ready'?'<button class="primary" data-f="launch">打开剪映继续精剪 ↗</button>'+finishLink(r,'draft','下载本机引用草稿 ZIP')+'<small>打开后回到剪映首页选择对应草稿。安装时会将原片与音频放进草稿目录。请在剪映复核字体、关键帧与音色。</small>':'<button data-f="draft" '+(r.draft==='running'||finishBusy?'disabled':'')+'>'+(r.draft==='running'?'正在生成独立轨道…':r.draft==='failed'?'重试生成草稿':(r.subject?'使用已打码底片生成草稿':'生成独立轨道草稿'))+'</button>')+(r.draftError?'<small class="amber">'+h(r.draftError)+'</small>':'')+'</div>'+
+   draftControls(r)+'</div>'+
    '<div class="sub stack"><h3>取回人工精剪成片</h3><small>从剪映导出 MP4，回到此页选择文件。每次不同的回传会保留成独立版本。</small><label class="upload-btn">选择剪映导出的 MP4<input id="returnFile" type="file" accept="video/mp4,.mp4" '+(finishBusy?'disabled':'')+'></label><button class="quiet small" data-f="returnPath">从本机文件路径取回</button><small id="returnStatus" role="status">'+(finishBusy==='upload'?'正在回传并检查音画…':'')+'</small></div>'+
    '<div class="sub stack"><h3>保存本地交付</h3><small>当前选择　'+h(actualReturn?.name||'03 审片 MP4')+'</small>'+(actualReturn?.fps&&+actualReturn.fps!==+data.fps?'<small class="amber">原片 '+h(Number(data.fps))+' fps，回传 '+h(actualReturn.fps)+' fps，请复核运动和节奏。</small>':'')+(delivered?'<span class="pill good">已确认交付</span><small class="file-path">'+h(delivered.path)+'</small>'+'<button class="quiet" data-f="reveal">在 Finder 中显示</button>'+finishLink(r,asset,'另存此版 MP4'):'<button data-f="reviewDelivery" class="primary">复核并保存此版…</button>')+'</div>':'<div class="block"><p>先在 03 生成一版可审片的剪辑。</p><button data-f="to3">去 03 AI 剪辑</button></div>');
  }
@@ -105,6 +139,7 @@ function drawFinish(){
 async function runFinish(action,b){
  if(action.startsWith('node')&&currentCut())return nodeAction(action,b,currentCut());
  if(action!=='note')snippetEnd=null;
+ if(action==='checkSource'){draftCheck=null;drawFinish();return}
  if(action==='retry'){await readFinish(true);return}
  if(action==='clip'){s.focus=b.dataset.id;changed();drawFinish();return}
  if(action==='pick'){finishPrefs().selections[s.focus]=b.dataset.id;changed();drawFinish();return}
@@ -126,6 +161,24 @@ async function runFinish(action,b){
    if(dirty||flushing)throw Error('02 尚未保存完成，请稍后重试');
    const p=draftProfile(),profile=finishOptions.mode==='base'?'':p.profile;
    const cut=await apiFinish('/cut',{clip:cid,version:v,...finishOptions,profile,subject:{mode:'auto-presenter'},reactionAsset:p.reactionAsset});finishPrefs().selections[cid]=cut.id;changed();msg(cut.reused?'已复用同一剪辑版本':'已提交本条高光，自动跟踪主讲位置并继续剪辑');
+  }else if((action==='relink'||action==='relinkPath')&&r){
+   const cutId=b.dataset.id||r.id;
+   let path;
+   if(action==='relinkPath'){
+    path=$('relinkPath').value.trim();
+   }else{
+    const picked=await fetch('/api/choose-sources',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({single:true})});
+    const choice=picked.ok?await picked.json():{};
+    if(choice.cancelled)return;
+    path=choice.paths?.[0];
+    if(!path){
+     modal('重新关联原片','<label class="field">原片在这台 Mac 上的完整路径<input id="relinkPath"></label><button class="primary" data-f="relinkPath" data-id="'+h(cutId)+'">核对原片并继续生成</button>');
+     return;
+    }
+   }
+   await apiFinish('/draft',{id:cutId,path});
+   if(action==='relinkPath')close();
+   draftCheck=null;msg('已核对原片，正在为当前版本生成草稿');
   }else if(action==='draft'&&r){await apiFinish('/draft',{id:r.id});msg('草稿已加入本机队列')}
   else if(action==='launch'&&r){const reply=await apiFinish('/launch',{id:r.id});r.draftName=reply.name;r.draftMedia=reply.media;drawFinish();modal('已打开剪映','<p>请在剪映首页打开此草稿</p><b>'+h(reply.name)+'</b><p>若首页没有刷新，请先保存当前工程，退出并重新打开剪映。修改后导出 MP4，回此页取回。</p>')}
   else if(action==='returnPath'&&r){modal('从本机取回 MP4','<label class="field">剪映导出文件的完整路径<input id="returnPath" placeholder="/Users/…/成片.mp4"></label><button class="primary" data-f="loadReturnPath">读取并检查成片</button>')}
@@ -133,6 +186,9 @@ async function runFinish(action,b){
   else if(action==='reveal'&&r){await apiFinish('/reveal',{id:r.id,asset})}
   else if(action==='saveNote'){await apiFinish('/feedback',{id:b.dataset.id,asset:b.dataset.asset,at:Number(b.dataset.ms),text:$('finishNote').value});close();msg('时间点反馈已保存')}
   else if(action==='saveDelivery'){const result=await apiFinish('/deliver',{id:b.dataset.id,asset:b.dataset.asset});close();msg(result.reused?'此版已保存':'成片已保存到本机交付目录')}
+ }catch(error){
+  if(error.code==='source_required'){draftCheck=null;if(s.step===4)drawFinish()}
+  throw error;
  }finally{finishBusy='';await readFinish(true)}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b&&!b.disabled)runFinish(b.dataset.f,b).catch(err=>msg(err.message))});

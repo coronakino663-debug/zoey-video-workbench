@@ -61,17 +61,41 @@ class DraftNamingTest(unittest.TestCase):
         key='ab5319bc1601f68374d8047e'
         target=self.draft('工作台-高光05-V2-ab5319bc','旧技术名字',key)
         finish=Finishing.__new__(Finishing);finish.native_lock=threading.Lock();finish.folder=self.root
-        finish.ready=lambda _:dict(draft='ready',clip='05',ver=2,plan=json.dumps(dict(title=self.title,projectName='旧工作名')))
         (target/'draft_meta_info.json').write_bytes(b'opaque native metadata')
+        finish.ready=lambda _:dict(draft='ready',clip='05',ver=2,plan='')  # Reopen by marker alone.
         native = '在剪映改过的名字'
         (self.root/'root_meta_info.json').write_text(json.dumps(dict(all_draft_store=[
             dict(draft_fold_path=str(target), draft_name=native)])))
-        before=(target/'draft_info.json').read_bytes()
+        before = {p: p.read_bytes() for p in (target/'draft_info.json', target/'draft_meta_info.json', self.root/'root_meta_info.json')}
         with patch('review_engine.finishing.JY_ROOT',self.root),patch('review_engine.finishing.APP',self.root),patch('review_engine.finishing.subprocess.run') as launch:
             self.assertEqual(finish.install_open(key)['name'],native)
             self.assertEqual(finish.install_open(key)['name'],native)
             self.assertEqual(launch.call_count,2)
-        self.assertEqual((target/'draft_info.json').read_bytes(),before)
+            self.draft('重复标记', '另一份', key)
+            with self.assertRaisesRegex(ValueError, '多个'):
+                finish.install_open(key)
+            self.assertEqual(launch.call_count,2)
+        for path, original in before.items():
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_opaque_metadata_skips_name_sync_and_preserves_index(self):
+        target = self.draft('native-folder', '索引中的名字')
+        index = self.root/'root_meta_info.json'
+        index.write_text(json.dumps({'all_draft_store': [{'draft_fold_path': str(target), 'draft_name': '索引中的名字'}]}))
+        for opaque in (b'not plain JSON', bytes([255, 254, 99]), b'', b'[]'):
+            with self.subTest(opaque=opaque):
+                meta = target/'draft_meta_info.json'
+                meta.write_bytes(opaque)
+                before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in (index, meta, target/'draft_info.json')}
+                names.sync_name(self.root, target, 'key', self.title)
+                self.assertEqual(names.native_name(target, names.library_index(self.root)), '索引中的名字')
+                for path, signature in before.items():
+                    self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), signature)
+        index.unlink()
+        self.assertEqual(names.native_name(target, names.library_index(self.root)), target.name)
+        self.draft('duplicate', '另一个工程')
+        with self.assertRaisesRegex(ValueError, '多个'):
+            names.sync_name(self.root, target, 'key', self.title)
 
     def test_safe_folder_collision_with_native_opaque_draft(self):
         first = self.root/'复盘／周三'
@@ -113,11 +137,12 @@ class DraftNamingTest(unittest.TestCase):
         primary=work/'draft-protected-0.mp4'; primary.write_bytes(b'protected frames')
         voice=work/'voice-0.wav';voice.write_bytes(b'voice')
         (library/self.title).mkdir()
+        old = self.root/'previous-device'/key
         document=dict(tracks=[dict(type='video', name='实拍画面',segments=[dict(material_id='main')])],
-                      materials=dict(videos=[dict(id='main', path=str(primary),material_name=primary.name)],
-                                     audios=[dict(path=str(voice))]))
+                      materials=dict(videos=[dict(id='main', path=str(old/primary.name),material_name=primary.name)],
+                                     audios=[dict(path=str(old/voice.name))]))
         (draft/'draft_info.json').write_text(json.dumps(document))
-        (draft/'draft_meta_info.json').write_text(json.dumps(dict(draft_id='unique')))
+        (draft/'draft_meta_info.json').write_text(json.dumps(dict(draft_id='unique', draft_fold_path=str(old/'draft'))))
         finish=Finishing.__new__(Finishing);finish.folder=work.parent;finish.native_lock=threading.Lock()
         plan=dict(title=self.title,projectName='内部名',source=fingerprint(source),subject=dict(mode='auto'))
         finish.ready=lambda _:dict(draft='ready',clip='01',ver=1,plan=json.dumps(plan))

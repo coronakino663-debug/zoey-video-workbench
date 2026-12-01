@@ -18,7 +18,7 @@ BASE = Path(__file__).resolve().parent
 from pipeline import stage03, stage03_draft, stage03_media
 from pipeline.workflow import fingerprint, TaskDeleted
 from pipeline import processing_progress as processing
-from pipeline import jianying_names
+from pipeline import draft_sources, jianying_names
 from pymediainfo import MediaInfo
 
 LEGACY_GROUPS = set('人机结合 套牢 要么 多丹 空丹 被套 对吧 是不是 下不进去 下不进 指着 磁舱 止营 好吧 上方 下方 突破 震荡 仓位 尾舱 钱高 钱低 挂单 止损 止盈 对不对'.split())
@@ -150,9 +150,13 @@ class Finishing:
                 CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY, cut TEXT, asset TEXT, at INTEGER, text TEXT);
                 CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY, data TEXT);
                 CREATE TABLE IF NOT EXISTS cut_progress(id TEXT PRIMARY KEY, body TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS source_digests(fingerprint TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
             """)
             cols={r['name'] for r in db.execute('PRAGMA table_info(returns)')}
-            if 'handoff_number' not in {r['name'] for r in db.execute('PRAGMA table_info(cuts)')}:
+            cut_columns = {r['name'] for r in db.execute('PRAGMA table_info(cuts)')}
+            if 'draft_source' not in cut_columns:
+                db.execute('ALTER TABLE cuts ADD COLUMN draft_source TEXT')
+            if 'handoff_number' not in cut_columns:
                 db.execute('ALTER TABLE cuts ADD COLUMN handoff_number INTEGER')
             for col,kind in [('width','INTEGER'),('height','INTEGER'),('fps','REAL')]:
                 if col not in cols:db.execute(f'ALTER TABLE returns ADD COLUMN {col} {kind}')
@@ -385,8 +389,16 @@ class Finishing:
             if plan.get('visualLanguage'):
                 self._progress(key,'检查成片、原话映射与画面恢复点')
                 plan['audit']=video_audit.inspect(folder,plan)
-            if fingerprint(plan['source']['path'])!=plan['source']:
+            source = plan['source']
+            identity = encode(source)
+            with self.db() as db:
+                cached = db.execute('SELECT sha256 FROM source_digests WHERE fingerprint=?', (identity,)).fetchone()
+            plan['sourceSha256'] = cached[0] if cached else draft_sources.full_digest(source['path'])
+            if fingerprint(source['path']) != source:
                 raise ValueError('渲染期间原片发生变化')
+            if not cached:
+                with self.db() as db:
+                    db.execute('INSERT OR IGNORE INTO source_digests VALUES (?,?)', (identity, plan['sourceSha256']))
             self.check_task()
             (folder/'plan.json').write_text(encode(plan))
             with self.db() as db:
@@ -489,12 +501,34 @@ class Finishing:
         if not r:raise ValueError('请先完成并选中一个剪辑版本')
         return r
 
-    def draft(self,key):
-        self.ready(key)
-        with self.lock,self.db() as db:
-            r=db.execute('SELECT draft FROM cuts WHERE id=?',(key,)).fetchone()
-            if r['draft']=='running' or (r['draft']=='ready' and (self.folder/key/'draft.zip').is_file()):
-                return dict(reused=True)
+    def draft_source(self, key):
+        row = self.ready(key)
+        plan = draft_sources.plan_for_draft(row)
+        if row['draft'] == 'ready' and plan.get('subject') and not Path(plan['source']['path']).exists():
+            # The prepared protected picture and voice are already self-contained.
+            return dict(required=False)
+        try:
+            draft_sources.check(plan['source'])
+        except draft_sources.SourceRequired as exc:
+            return dict(required=True, message=str(exc))
+        return dict(required=False)
+
+    def draft(self, key, path=None):
+        with self.lock, self.db() as db:
+            row = self.ready(key)
+            cached = row['draft']=='ready' and (self.folder/key/'draft.zip').is_file()
+            if path is None:
+                if cached or row['draft']=='running':
+                    return dict(reused=True)
+                draft_sources.check(draft_sources.plan_for_draft(row)['source'])
+            else:
+                candidate = draft_sources.match(json.loads(row['plan']), path)
+                same_source = candidate == draft_sources.plan_for_draft(row)['source']
+                if row['draft']=='running' and not same_source:
+                    raise ValueError('本版正在生成草稿，请稍后再更换原片位置')
+                if same_source and (cached or row['draft']=='running'):
+                    return dict(reused=True)
+                db.execute('UPDATE cuts SET draft_source=? WHERE id=?', (encode(candidate), key))
             db.execute("UPDATE cuts SET draft='running',draft_error='' WHERE id=?",(key,))
             db.commit()
             self.pool.submit(self.make_draft,key)
@@ -510,7 +544,8 @@ class Finishing:
 
     def _make_draft(self,key):
         try:
-            plan=json.loads(self.ready(key)['plan'])
+            plan = draft_sources.plan_for_draft(self.ready(key))
+            draft_sources.check(plan['source'])
             (zoey_draft if plan['template'].startswith('zoey-seven-') else stage03_draft).build(self.folder/key,plan)
             self.check_task()
             with self.db() as db:db.execute("UPDATE cuts SET draft='ready' WHERE id=?",(key,))
@@ -521,9 +556,8 @@ class Finishing:
 
     def install_open(self,key):
         r=self.ready(key)
-        if r['draft']!='ready' or not APP.is_dir() or not JY_ROOT.is_dir():
+        if not APP.is_dir() or not JY_ROOT.is_dir():
             raise ValueError('请先生成草稿并检查本机剪映和草稿库')
-        plan=json.loads(r['plan'])
         legacy_name=f"工作台-高光{r['clip']}-V{r['ver']}-{key[:8]}"
         marker='.workbench-version'
         with self.native_lock:
@@ -534,6 +568,9 @@ class Finishing:
                 # Native editors can move, rename or encrypt an installed draft.
                 name = jianying_names.native_name(target, jianying_names.library_index(JY_ROOT))
             else:
+                if r['draft'] != 'ready':
+                    raise ValueError('请先生成本版草稿')
+                plan = draft_sources.plan_for_draft(r)
                 name = jianying_names.display_name(JY_ROOT, target, plan)
                 target = JY_ROOT/name
                 with tempfile.TemporaryDirectory(dir=JY_ROOT,prefix='.workbench-') as temp:
@@ -543,8 +580,7 @@ class Finishing:
                     media_dir.mkdir()
                     original = Path(plan['source']['path'])
                     if original.exists() or not plan.get('subject'):
-                        if not original.is_file() or fingerprint(original)!=plan['source']:
-                            raise ValueError('原片已移动或有变化，请重新关联原片')
+                        draft_sources.check(plan['source'])
                     if plan.get('subject'):
                         inputs=[*sorted((self.folder/key).glob('protected-*.mp4')),*sorted((self.folder/key).glob('draft-protected-*.mp4')),*sorted((self.folder/key).glob('*.wav'))]
                     else:inputs=[Path(plan['source']['path']),*sorted((self.folder/key).glob('*.wav'))]
@@ -555,6 +591,20 @@ class Finishing:
                     inputs.extend(sorted((self.folder/key).glob('diagram-*.png')))
                     content = staged/'draft_info.json'
                     document = json.loads(content.read_text())
+                    meta_file = staged/'draft_meta_info.json'
+                    meta = json.loads(meta_file.read_text())
+                    # A migrated workbench copy can still reference its former cut directory.
+                    recorded = Path(meta.get('draft_fold_path', '')).parent
+                    folder = self.folder/key
+                    if recorded.is_absolute() and recorded.name == key and recorded != folder:
+                        moved = {str(recorded/f.relative_to(folder)): str(f) for f in inputs if f.is_relative_to(folder)}
+                        if plan.get('reactionAsset') and not plan.get('subject'):
+                            reaction = Path('reaction-media')/(plan['reactionAsset']+'.mp4')
+                            moved[str(recorded.parent/reaction)] = str(self.folder/reaction)
+                        if plan.get('nativeTitle'):
+                            title = Path('native-title')/native_title.RESOURCE
+                            moved[str(recorded/title)] = str(folder/title)
+                        document = font_resources.relocate_resources(document, moved)
                     media_names = jianying_names.label_main_media(document, name, inputs)
                     available = {source.resolve() for source in inputs if source.is_file()}
                     referenced = {Path(item['path']).resolve() for kind in ('videos','audios')
@@ -577,8 +627,6 @@ class Finishing:
                         replacements[str(source)]=str(target/'assets'/filename)
                         replacements[str(source.resolve())]=str(target/'assets'/filename)
                     content.write_text(encode(font_resources.relocate_resources(document,replacements)))
-                    meta_file=staged/'draft_meta_info.json'
-                    meta=json.loads(meta_file.read_text())
                     meta.update(draft_name=name,draft_fold_path=str(target),draft_root_path=str(JY_ROOT))
                     meta_file.write_text(encode(meta))
                     (staged/'.workbench-media.json').write_text(encode(dict(main=list(media_names.values()))))

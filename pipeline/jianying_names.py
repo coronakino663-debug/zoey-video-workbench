@@ -31,6 +31,8 @@ def folded(value):
 
 def library_index(root):
     rows = read_json(root/'root_meta_info.json').get('all_draft_store', [])
+    if not isinstance(rows, list):
+        return {}
     return {row['draft_fold_path']: row['draft_name'] for row in rows
             if isinstance(row, dict) and isinstance(row.get('draft_fold_path'), str)
             and isinstance(row.get('draft_name'), str) and row['draft_name']}
@@ -57,7 +59,8 @@ def installed_target(root,key,legacy_name,markers=None):
 
 
 def native_name(target, index):
-    return index.get(str(target)) or read_json(target/'draft_meta_info.json').get('draft_name') or target.name
+    name = index.get(str(target)) or read_json(target/'draft_meta_info.json').get('draft_name')
+    return name if isinstance(name, str) and name else target.name
 
 
 def display_name(root,target,plan):
@@ -134,13 +137,19 @@ def label_main_media(document, name, inputs=()):
 def update_json(path,change):
     # Re-read if the native app saved its index while we prepared a name update.
     for _ in range(3):
-        previous=path.read_bytes();value=json.loads(previous)
-        if not change(value):return
+        try:
+            previous = path.read_bytes()
+            value = json.loads(previous)
+        except (FileNotFoundError, UnicodeError, json.JSONDecodeError):
+            return False
+        if not isinstance(value, dict):
+            return False
+        if not change(value):return True
         with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,prefix='.draft-name-',delete=False) as f:
             json.dump(value,f,ensure_ascii=False);temporary=Path(f.name)
         try:
             if path.read_bytes()!=previous:continue
-            os.replace(temporary,path);return
+            os.replace(temporary,path);return True
         finally:temporary.unlink(missing_ok=True)
     raise ValueError('剪映正在更新草稿列表，请稍后重试打开')
 
@@ -149,10 +158,12 @@ def sync_name(root,target,key,name):
     marker=target/'.workbench-version'
     if not marker.is_file() or marker.read_text()!=key:
         raise ValueError('剪映中已有同名工程，请保留原工程并检查草稿库')
+    installed_target(root, key, target.name)  # Reject duplicate version markers before changing native files.
     def metadata(value):
         if value.get('draft_name')==name:return False
         value['draft_name']=name;return True
-    update_json(target/'draft_meta_info.json',metadata)
+    if not update_json(target/'draft_meta_info.json',metadata):
+        return  # Native metadata and its index entry must stay together.
     index=root/'root_meta_info.json'
     if index.is_file():
         def rename_entry(value):

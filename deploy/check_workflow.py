@@ -10,12 +10,14 @@ GROUPS = {
     '01 原词高光、范围与缓存': ['test_highlight_limits', 'test_highlight_cache'],
     '02 删词映射与不可覆盖版本': ['test_review', 'test_workflow'],
     '03 确认稿、时间映射与重试': ['test_stage03'],
+    '04 原片指纹和重新关联': ['test_draft_sources'],
     '04 剪映工程标识与人工时间线保护': [
         'test_draft_naming.DraftNamingTest.' + name for name in (
             'test_video_title_is_used_instead_of_internal_project_name',
             'test_same_title_gets_short_stable_suffix',
             'test_rename_preserves_timeline_identity_and_other_native_projects',
             'test_native_renamed_folder_is_reused_by_identity',
+            'test_opaque_metadata_skips_name_sync_and_preserves_index',
             'test_safe_folder_collision_with_native_opaque_draft',
             'test_primary_labels_follow_timeline_order_and_skip_auxiliary_tracks',
             'test_legacy_opaque_timeline_reports_only_installed_main_filenames',

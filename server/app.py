@@ -200,10 +200,13 @@ repeat with selectedFile in selectedFiles
     set pathsText to pathsText & POSIX path of selectedFile & linefeed
 end repeat
 return pathsText'''
+                if payload.get('single') is True:
+                    script = 'POSIX path of (choose file with prompt "重新关联这一版的原片")'
                 chosen = subprocess.run(['osascript','-e',script], capture_output=True, text=True, timeout=120)
                 if chosen.returncode:
-                    self.send_json({'paths':[], 'message':'已取消选择或文件选择器不可用，可直接填写本地路径。'});return
-                self.send_json({'paths':chosen.stdout.strip().splitlines()});return
+                    self.send_json({'paths':[], 'cancelled':'-128' in chosen.stderr, 'message':'已取消选择或文件选择器不可用，可直接填写本地路径。'});return
+                paths = [chosen.stdout.removesuffix('\n')] if payload.get('single') is True else chosen.stdout.strip().splitlines()
+                self.send_json({'paths':paths});return
             if self.path == '/api/preparations':
                 prep = self.server.workflow.create_preparation(payload)
                 self.server.worker.wake.set()
