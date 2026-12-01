@@ -122,6 +122,27 @@ class MediaAdaptationTest(color_tests.ColorMediaTest if color_tests else unittes
                 self.assertEqual(self.run_ff('-i',source,'-map','0:a:0','-f','s16le','-'),
                                  self.run_ff('-i',output,'-map','0:a:0','-f','s16le','-'))
 
+    def test_close_hdr_frames_reach_fixed_rate_preview_and_native_draft(self):
+        from pipeline import stage03_media,stage03_draft
+        from review_engine import zoey_media,zoey_draft
+        source=self.close_frame_source();plan=self.plan(source)
+        plan.update(mediaPolicy=media.REVISION,framing='source',subtitleY=188.8,nodes=[],sounds={},
+                    speech=[[[0,600,'第一句']],[[600,1400,'第二句']]],
+                    ranges=[dict(sourceStart=6400,sourceEnd=7000,targetStart=0),
+                            dict(sourceStart=7100,sourceEnd=7900,targetStart=600)])
+        frozen=copy.deepcopy(plan);folder=self.root/'cut';folder.mkdir()
+        picture=media.prepare(folder,plan)
+        self.assertEqual(media.color.probe(picture)['video']['avg_frame_rate'],'30/1')
+        self.assertEqual(self.run_ff('-i',source,'-map','0:a:0','-f','s16le','-'),
+                         self.run_ff('-i',picture,'-map','0:a:0','-f','s16le','-'))
+        for render,build in ((stage03_media.render_preview,stage03_draft.build),(zoey_media.render,zoey_draft.build)):
+            render(folder,plan);build(folder,plan)
+            self.assertEqual(media.color.probe(folder/'preview.mp4')['video']['avg_frame_rate'],'30/1')
+            doc=json.loads((folder/'draft/draft_info.json').read_text())
+            self.assertEqual(doc['materials']['videos'][0]['path'],picture)
+            self.assertEqual(doc['duration'],1400000)
+        self.assertEqual(plan['source'],frozen['source']);self.assertEqual(plan['ranges'],frozen['ranges'])
+
     def test_horizontal_both_choices_reach_preview_and_editable_native_draft(self):
         from review_engine import zoey_media,zoey_draft
         from review_engine import zoey_timeline,visual_language,native_diagram,diagram_layout,scene_motion

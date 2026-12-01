@@ -157,7 +157,10 @@ def prepare(folder, plan, progress=None):
                 output = Path(temp)/target.name
                 run(['-copyts', '-start_at_zero', '-i', source['path'], '-map', '0:v:0', '-map', '0:a:0',
                      '-vf', video_filter(spec), '-c:v', 'libx264', '-preset', 'fast', '-crf', '16',
-                     '-fps_mode', 'passthrough', '-pix_fmt', 'yuv420p', *audio_args(original),
+                     # Passthrough alone still rounds PTS to 1/framerate by default.
+                     # Preserve filter time precision so close VFR frames stay distinct.
+                     '-fps_mode', 'passthrough', '-enc_time_base:v', 'filter',
+                     '-pix_fmt', 'yuv420p', *audio_args(original),
                      '-map_metadata', '-1', '-map_chapters', '-1', '-metadata:s:v:0', 'rotate=0',
                      '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
                      '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1',

@@ -178,7 +178,9 @@ def prepare(folder, plan, progress=None):
                     if video.get(field) not in (None,'unknown','unspecified'):tags.extend([flag,video[field]])
                 run(['-copyts','-start_at_zero','-i',picture,'-map','0:v:0','-map','0:a:0',
                      '-vf',','.join(filters),'-c:v','libx264','-preset','fast','-crf','16',
-                     '-pix_fmt','yuv420p','-fps_mode','passthrough',*color.audio_args(data),
+                     # Use the actual fps filter clock, or the original precise clock
+                     # when only resizing/re-encoding; never infer it from nominal FPS.
+                     '-pix_fmt','yuv420p','-fps_mode','passthrough','-enc_time_base:v','filter',*color.audio_args(data),
                      '-map_metadata','-1','-map_chapters','-1',*tags,'-avoid_negative_ts','disabled',
                      '-movflags','+faststart',output],Path(temp))
                 validate(data,color.probe(output),spec)

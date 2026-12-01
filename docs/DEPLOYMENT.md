@@ -83,6 +83,8 @@ HDR 技术复验：在完整媒体环境运行 `.venv-asr/bin/python -B -m unitt
 
 画幅与帧率复验：`.venv-asr/bin/python -B -m unittest discover -s tests -p test_media_inputs.py -v`；弹窗行为：`node tests/test_media_choice.js`。这些是技术回归；横屏实拍中的图表可读性、主体跟踪和剪映原生效果仍需目标机验收。
 
+HDR 转换和画幅/帧率适配显式使用滤镜时间基准（`-enc_time_base:v filter`）。仅设置 `-fps_mode passthrough` 时，编码器默认仍可能按名义帧率取整，把相邻的可变帧率画面映射到相同 DTS，导致 MOV 写入失败。参见 [FFmpeg 时间基准说明](https://ffmpeg.org/ffmpeg.html#Advanced-options)。回归样例可重现旧版 `Non-monotonic DTS; previous: 200200, current: 200200`，并核对修复后的逐帧时间、严格递增的 DTS、原声采样和 03→04 结果。若 e0b8ef7 在此处失败，请更新后重试 03；无需重新转写或审稿。
+
 剪映参考实机版本为 11.8.0。其他版本的草稿兼容性必须重新导出验证；不承诺任意新版像素一致。空任务网页能打开只算启动通过，不能代替上述验收。
 
 ## 跨机器和升级时比较能力

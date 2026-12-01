@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from fractions import Fraction
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -70,6 +71,53 @@ class ColorMediaTest(unittest.TestCase):
                     dict(sourceStart=1100,sourceEnd=1900,targetStart=600)],duration=1400,
                     captions=[[0,600,'第一句'],[600,1400,'第二句']],risk=['风险','提示'],
                     title='HDR 测试',projectName='合成技术测试',showTitle=False,effect=None,template='legacy')
+
+    def close_frame_source(self):
+        source=self.root/'hdr-close-frames.mov'
+        # A valid VFR source with two distinct frames 1/30000 second apart.
+        # With the old nominal encoder clock both become DTS 200200.
+        self.run_ff('-f','lavfi','-i','testsrc2=size=180x320:rate=30000/1001:duration=8',
+            '-itsoffset','0.2','-f','lavfi','-i','sine=sample_rate=48000:duration=8',
+            '-vf',"settb=1/60000,setpts='PTS-if(eq(N,201),2000,0)'",
+            '-c:v','libx264','-bf','0','-pix_fmt','yuv420p10le',
+            '-enc_time_base:v','1:60000','-fps_mode','passthrough',
+            '-color_primaries','bt2020','-color_trc','smpte2084','-colorspace','bt2020nc','-color_range','tv',
+            '-bsf:v','h264_metadata=colour_primaries=9:transfer_characteristics=16:matrix_coefficients=9',
+            '-c:a','aac',source)
+        return source
+
+    def video_clock(self,path):
+        ffprobe=shutil.which('ffprobe') or next(str(p) for p in (
+            Path('/opt/homebrew/bin/ffprobe'),Path('/usr/local/bin/ffprobe'),Path.home()/'.local/bin/ffprobe') if p.is_file())
+        raw=subprocess.run([ffprobe,'-v','error','-select_streams','v:0','-show_packets','-show_streams',
+            '-show_entries','packet=pts,dts:stream=time_base','-of','json',str(path)],capture_output=True,text=True,check=True,timeout=30)
+        data=json.loads(raw.stdout);clock=Fraction(data['streams'][0]['time_base'])
+        return sorted(p['pts']*clock for p in data['packets']),[p['dts']*clock for p in data['packets']]
+
+    def test_close_vfr_frames_reproduce_old_dts_failure_then_preserve_timestamps(self):
+        from pipeline import stage03_media
+        source=self.close_frame_source();plan=self.plan(source);frozen=copy.deepcopy(plan)
+        original_hash=hashlib.sha256(source.read_bytes()).hexdigest()
+        original_clock,_=self.video_clock(source)
+        self.assertEqual(min(b-a for a,b in zip(original_clock,original_clock[1:])),Fraction(1,30000))
+        run=stage03_media.run
+        def old_clock(args,folder):
+            old=list(args);index=old.index('-enc_time_base:v');del old[index:index+2]
+            return run(old,folder)
+        with patch('pipeline.stage03_media.run',side_effect=old_clock):
+            with self.assertRaisesRegex(ValueError,'Non-monotonic DTS; previous: 200200, current: 200200'):
+                color.prepare(self.root/'cut',plan)
+        self.assertNotIn('colorConversion',plan)
+        self.assertFalse(list(self.root.rglob('conversion.json')))
+        output=color.prepare(self.root/'cut',plan)
+        pts,dts=self.video_clock(output)
+        self.assertEqual(len(pts),len(original_clock))
+        self.assertTrue(all(abs(a-b)<=Fraction(1,60000) for a,b in zip(pts,original_clock)))
+        self.assertTrue(all(a<b for a,b in zip(dts,dts[1:])))
+        self.assertEqual(self.run_ff('-i',source,'-map','0:a:0','-f','s16le','-'),
+                         self.run_ff('-i',output,'-map','0:a:0','-f','s16le','-'))
+        self.assertEqual({k:plan[k] for k in frozen},frozen)
+        self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),original_hash)
 
     def test_real_pq_hlg_sdr_conversion_preserves_audio_frames_and_original(self):
         from pipeline.workflow import fingerprint
